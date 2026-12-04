@@ -84,7 +84,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
   <div class="card" id="status">読み込み中…</div>
   <button class="big" onclick="openNav()">🧭 ゼンリン地図で配達（GPS誘導）<small>地図をタップして配達先を登録 → 順番に案内</small></button>
   <button class="big" onclick="openAlign()">📌 ゼンリン地図の位置合わせ<small>地理院地図を「正」として、ゼンリン側を合わせる（パソコン向け）</small></button>
-  <button class="big sub" onclick="openAddr()">📍 住所で配達先を追加（グーグルで検索）</button>
+  <button class="big sub" onclick="openAddr()">📍 住所で配達先を追加（ヤフーで検索）</button>
   <button class="big sub" onclick="openList()">📋 配達先の一覧・CSV取り込み</button>
   <div class="card">
     <b>地図の取り込み・受け渡し</b>（地図はこの端末の中だけに保存。ネットには上げません）
@@ -140,7 +140,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
   <div id="arrive"></div>
   <button class="fab" style="top:10px" id="followBtn" onclick="toggleFollow()" title="現在地に追従">◎</button>
   <button class="fab" style="top:66px" onclick="addHere()" title="今いる場所を配達先に登録">＋</button>
-  <button class="fab" style="top:122px" onclick="openAddr()" title="住所で追加（グーグルで検索）">🔍</button>
+  <button class="fab" style="top:122px" onclick="openAddr()" title="住所で追加（ヤフーで検索）">🔍</button>
   <button class="fab" style="top:178px" onclick="enterFix()" title="ゼンリンのずれを直す">📐</button>
   <div id="fixCross"></div>
   <div id="opWrap">ゼンリンの濃さ <input type="range" id="navOp" min="0" max="100" value="100" oninput="setNavOp()" style="width:100px;vertical-align:middle"></div>
@@ -172,7 +172,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 </div>
 </section>
 
-<!-- ================= 住所で追加（グーグルで検索） ================= -->
+<!-- ================= 住所で追加（ヤフーで検索） ================= -->
 <div id="addrDlg" style="display:none;position:fixed;inset:0;z-index:2000;background:#0007;align-items:center;justify-content:center">
  <div style="background:#fff;border-radius:14px;padding:14px;width:min(560px,94vw);max-height:92vh;overflow:auto;font-size:14px;line-height:1.6">
   <div style="font-size:17px;font-weight:bold;margin-bottom:8px">📍 住所で配達先を追加</div>
@@ -182,9 +182,9 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
   <div id="adMsg" style="margin-top:6px;font-weight:bold"></div>
   <details id="adMore" style="margin-top:8px">
    <summary style="color:#2f6db3">座標が分かっているとき（貼り付け）</summary>
-   <button class="s" style="margin-top:6px;width:100%" onclick="googleSearch()">グーグルマップで検索（新しいタブ）</button>
+   <button class="s" style="margin-top:6px;width:100%" onclick="yahooMapSearch()">ヤフー地図で検索（新しいタブ）</button>
    <div style="margin-top:6px">出た場所の座標を貼り付け</div>
-   <div class="row"><input type="text" id="adCoord" style="flex:1" placeholder="グーグルマップのアドレス、または 35.40, 132.77" oninput="parseCoordBox()">
+   <div class="row"><input type="text" id="adCoord" style="flex:1" placeholder="地図のアドレス、または 35.40, 132.77" oninput="parseCoordBox()">
     <button class="s" onclick="pasteCoord()">貼り付け</button></div>
    <div style="font-size:12px;color:#666;margin-top:4px">パソコン：アドレス欄をコピー。スマホ：ピンを長押しして出る数字をタップでコピー。</div>
   </details>
@@ -221,21 +221,21 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
  <div style="font-weight:bold" id="cfTitle"></div>
  <div style="font-size:13px;color:#555">オレンジの印を指で動かして、ゼンリン地図の家の上に合わせてください。</div>
  <div class="row" style="margin-top:6px;justify-content:flex-end">
-  <button class="s" id="gBtn" onclick="toggleGoogle()">🗺 グーグルで見る</button>
+  <button class="s" id="gBtn" onclick="openYahooMap()">🗺 ヤフー地図で見る</button>
   <button class="s" onclick="cancelConfirm()">やめる</button>
   <button class="s pri" style="font-size:16px" onclick="saveConfirm()">この位置で登録</button>
  </div>
 </div>
-<!-- グーグルマップの見本（コピー不要。見比べて印を動かすため） -->
+<!-- 見本パネル（今は使っていません。ヤフー地図は別の画面で開きます） -->
 <div id="gPanel" style="display:none;position:fixed;left:0;right:0;top:0;height:42vh;z-index:1400;background:#fff;border-bottom:3px solid #ffb300">
  <iframe id="gFrame" style="width:100%;height:100%;border:0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
  <button class="s" style="position:absolute;right:6px;bottom:6px;background:#fff" onclick="toggleGoogle(false)">✕ 閉じる</button>
- <div style="position:absolute;left:6px;bottom:6px;background:#ffb300;color:#000;font-size:12px;font-weight:bold;padding:2px 8px;border-radius:8px">グーグルの見本（赤いピン）</div>
+ <div style="position:absolute;left:6px;bottom:6px;background:#ffb300;color:#000;font-size:12px;font-weight:bold;padding:2px 8px;border-radius:8px">見本</div>
 </div>
 
 <script>
 'use strict';
-const APP_VERSION = '試作15 (2026-12-05 ヤフー住所検索)';
+const APP_VERSION = '試作16 (2026-12-05 ヤフー住所検索)';
 const $ = s => document.querySelector(s);
 
 /* ------------------------------------------------------------
@@ -616,7 +616,8 @@ const pageLabel = k => { const im=images[k]; return im? im.page+'ページ'+(im.
 /* ------------------------------------------------------------
    画面の切り替え
 ------------------------------------------------------------ */
-function show(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id)); }
+function show(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));
+  if(id!=='sNav' && typeof cancelConfirm==='function' && $('#confirmBar') && $('#confirmBar').style.display!=='none') cancelConfirm(); }
 function goHome(){ show('sHome'); refreshHome(); }
 function refreshHome(){
   $('#ver').textContent='バージョン '+APP_VERSION + (()=>{ const m=lsGet('zg_master',null); if(!m) return ''; const d=new Date(m.updated); return '　／　位置合わせ：パソコン版 '+(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); })();
@@ -854,21 +855,27 @@ function exportCsv(){ const lines=['番号,名前,緯度,経度,完了'].concat(
   download(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'}),'ゼンリン配達先_'+today()+'.csv'); }
 
 /* ------------------------------------------------------------
-   住所で追加：グーグルで検索 → 座標を貼り付け → ゼンリン地図で確かめて登録
+   住所で追加：ヤフーで検索 → ゼンリン地図で確かめて登録
 ------------------------------------------------------------ */
 let adLL=null, cfMk=null, addrOpen=false;
 function openAddr(){ adLL=null; $('#adName').value=(targets.length+1)+' '; $('#adAddr').value=''; $('#adCoord').value='';
   $('#adMsg').textContent=''; $('#adNext').disabled=true; $('#adNext').style.display='none'; $('#adMore').open=false; $('#addrDlg').style.display='flex'; addrOpen=true; setTimeout(()=>$('#adAddr').focus(),50); }
 function closeAddr(){ $('#addrDlg').style.display='none'; addrOpen=false; }
-function googleSearch(){
+function yahooMapSearch(){
   let a=$('#adAddr').value.trim(); if(!a) return alert('住所を入れてください。');
   if(!/島根県/.test(a)) a = (/出雲市/.test(a)?'島根県':'島根県出雲市') + a;
-  window.open('https://www.google.com/maps/search/'+encodeURIComponent(a),'_blank');
+  window.open('https://map.yahoo.co.jp/search?q='+encodeURIComponent(a),'_blank');
+}
+/* ヤフー地図を別の画面で開いて見比べる（赤いピン＝ヤフーが見つけた場所） */
+function openYahooMap(){
+  const g=cfMk&&cfMk._zgG; if(!g) return;
+  window.open('https://map.yahoo.co.jp/place?lat='+g.lat.toFixed(7)+'&lon='+g.lon.toFixed(7)+'&zoom=19&maptype=basic','_blank');
 }
 function coordsFromText(t){
   t=decodeURIComponent((t||'').replace(/\+/g,' '));
   let m=/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(t);          // ピンの位置（いちばん正確）
   if(!m) m=/[?&](?:q|query|ll)=(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/.exec(t);
+  if(!m) m=/[?&]lat=(-?\d+\.\d+)&lon=(-?\d+\.\d+)/.exec(t);      // ヤフー地図のアドレス
   if(!m) m=/@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(t);          // 画面の中心（目安）
   if(!m) m=/(-?\d{2}\.\d{3,})\s*[,、，\s]\s*(-?\d{3}\.\d{3,})/.exec(t);
   if(!m) return null;
@@ -906,7 +913,7 @@ async function autoSearch(){
     adLL={lat,lon,center:false,src:exact?'番地':'町'};
     if(exact){ addrNext(); return; }
     $('#adMsg').innerHTML=`<span class="warn">「${esc(title)}」の中心までしか分かりませんでした（数百mずれることがあります）。</span><br>
-      <button class="s pri" style="margin-top:6px" onclick="addrNext();toggleGoogle(true)">地図に出して、グーグルと見比べて合わせる</button>`;
+      <button class="s pri" style="margin-top:6px" onclick="addrNext();openYahooMap()">地図に出して、ヤフー地図と見比べて合わせる</button>`;
   }catch(e){
     adLL=null; $('#adMsg').innerHTML='<span style="color:#c00">'+esc(e.message.includes('fetch')?'通信できませんでした（電波を確認してください）':e.message)+'</span>';
     $('#adMore').open=true;
@@ -941,23 +948,12 @@ function addrNext(){
   nMap.setView([adLL.lat,adLL.lon],18);
   $('#cfTitle').textContent='「'+name+'」'+(adLL.src==='町'?'（町の中心です。大きく動かしてください）':adLL.src==='番地'?'（番地で見つけました）':'')+' の位置を確かめてください'; $('#confirmBar').style.display='block';
 }
-function toggleGoogle(on){
-  const p=$('#gPanel'); if(on===undefined) on=p.style.display==='none';
-  if(on){ let a=($('#adAddr').value||'').trim(); if(!a) return alert('住所がありません。');
-    if(!/島根県/.test(a)) a=(/出雲市/.test(a)?'島根県':'島根県出雲市')+a;
-    const src='https://maps.google.com/maps?q='+encodeURIComponent(a)+'&z=18&output=embed';
-    if($('#gFrame').src!==src) $('#gFrame').src=src; p.style.display='block'; $('#gBtn').textContent='🗺 グーグルを閉じる';
-    // 上半分がグーグルで隠れるので、オレンジの印が見える下半分の真ん中に来るよう地図をずらす
-    if(cfMk&&nMap){ const h=p.getBoundingClientRect().height, r=$('#nMap').getBoundingClientRect(); const pt=nMap.latLngToContainerPoint(cfMk.getLatLng());
-      const wantY=Math.max(h-r.top,0)+(r.bottom-Math.max(h,r.top))/2 - 40; nMap.panBy([0, pt.y-wantY],{animate:false}); } }
-  else { const was=p.style.display!=='none'; p.style.display='none'; $('#gBtn').textContent='🗺 グーグルで見る';
-    if(was&&cfMk&&nMap) nMap.panTo(cfMk.getLatLng(),{animate:false}); }
-}
+function toggleGoogle(on){ const p=$('#gPanel'); if(p) p.style.display='none'; }   // 見本パネルは閉じるだけ（ヤフー地図は別の画面）
 function cancelConfirm(){ if(cfMk){cfMk.remove();cfMk=null;} $('#confirmBar').style.display='none'; toggleGoogle(false); }
 function saveConfirm(){
   if(!cfMk) return; const ll=cfMk.getLatLng(), g=cfMk._zgG;
   targets.push({id:Date.now()+''+Math.random().toString(36).slice(2,6), name:cfMk._zgName, lat:+ll.lat.toFixed(7), lon:+ll.lng.toFixed(7),
-    addr:$('#adAddr').value.trim(), gLat:g.lat, gLon:g.lon, done:false});   // グーグルの座標も控えておく（後でずれの傾向を調べるため）
+    addr:$('#adAddr').value.trim(), gLat:g.lat, gLon:g.lon, done:false});   // 検索で出た座標も控えておく（後でずれの傾向を調べるため）
   if(curIdx<0) curIdx=targets.length-1;
   saveTargets(); cancelConfirm(); updatePanel();
 }
