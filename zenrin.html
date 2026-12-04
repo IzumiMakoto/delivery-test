@@ -235,7 +235,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 
 <script>
 'use strict';
-const APP_VERSION = '試作14 (2026-12-05)';
+const APP_VERSION = '試作15 (2026-12-05 ヤフー住所検索)';
 const $ = s => document.querySelector(s);
 
 /* ------------------------------------------------------------
@@ -875,12 +875,29 @@ function coordsFromText(t){
   const lat=+m[1], lon=+m[2]; if(lat<20||lat>46||lon<122||lon>154) return null;
   return {lat,lon,center:/@/.test(m[0])};
 }
-/* 住所 → 座標を自動で調べる（国土地理院の住所検索。無料・登録不要） */
+/* 住所 → 座標を自動で調べる
+   1) ヤフーの住所検索（番地・枝番まで当たりやすい）
+   2) だめなときは国土地理院の住所検索（無料・登録不要） */
+const YAHOO_APPID='dmVyPTIwMjUwNyZpZD01Uk56U1FYbmFXJmhhc2g9WlRZd1lqSmhaV0V6T0RGbVpUSmtOdw';
+function yahooGeo(q){
+  return new Promise(res=>{
+    const cb='ygeo'+Date.now()+Math.floor(Math.random()*1e6), s=document.createElement('script');
+    let done=false; const fin=v=>{ if(done) return; done=true; try{ delete window[cb]; }catch(e){} s.remove(); res(v); };
+    window[cb]=d=>{ const f=d&&d.Feature&&d.Feature[0]; if(!f) return fin(null);
+      const [lon,lat]=f.Geometry.Coordinates.split(',').map(Number);
+      fin({lat,lon,level:+(f.Property.AddressMatchingLevel||0),name:f.Property.Address||f.Name||''}); };
+    s.onerror=()=>fin(null); setTimeout(()=>fin(null),6000);
+    s.src='https://map.yahooapis.jp/geocode/V1/geoCoder?appid='+YAHOO_APPID+'&output=json&results=1&callback='+cb+'&query='+encodeURIComponent(q);
+    document.head.appendChild(s);
+  });
+}
 async function autoSearch(){
   let a=$('#adAddr').value.trim(); if(!a) return alert('住所を入れてください。');
   if(!/島根県/.test(a)) a=(/出雲市/.test(a)?'島根県':'島根県出雲市')+a;
   const btn=$('#adGo'); btn.disabled=true; btn.textContent='検索中…'; $('#adMsg').textContent='';
   try{
+    const y=await yahooGeo(a);
+    if(y && y.level>=5 && y.lat>20 && y.lon>120){ adLL={lat:y.lat,lon:y.lon,center:false,src:'番地'}; addrNext(); return; }
     const r=await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q='+encodeURIComponent(a));
     const j=await r.json(); const f=j&&j[0];
     if(!f) throw new Error('見つかりませんでした');
