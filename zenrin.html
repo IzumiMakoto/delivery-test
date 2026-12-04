@@ -167,7 +167,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
   <button class="s pri" style="margin-top:10px;font-size:18px;width:100%;padding:12px" id="adGo" onclick="autoSearch()">🔍 検索して地図に出す</button>
   <div id="adMsg" style="margin-top:6px;font-weight:bold"></div>
   <details id="adMore" style="margin-top:8px">
-   <summary style="color:#2f6db3">見つからないとき（グーグルで探す）</summary>
+   <summary style="color:#2f6db3">座標が分かっているとき（貼り付け）</summary>
    <button class="s" style="margin-top:6px;width:100%" onclick="googleSearch()">グーグルマップで検索（新しいタブ）</button>
    <div style="margin-top:6px">出た場所の座標を貼り付け</div>
    <div class="row"><input type="text" id="adCoord" style="flex:1" placeholder="グーグルマップのアドレス、または 35.40, 132.77" oninput="parseCoordBox()">
@@ -184,14 +184,21 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
  <div style="font-weight:bold" id="cfTitle"></div>
  <div style="font-size:13px;color:#555">オレンジの印を指で動かして、ゼンリン地図の家の上に合わせてください。</div>
  <div class="row" style="margin-top:6px;justify-content:flex-end">
+  <button class="s" id="gBtn" onclick="toggleGoogle()">🗺 グーグルで見る</button>
   <button class="s" onclick="cancelConfirm()">やめる</button>
   <button class="s pri" style="font-size:16px" onclick="saveConfirm()">この位置で登録</button>
  </div>
 </div>
+<!-- グーグルマップの見本（コピー不要。見比べて印を動かすため） -->
+<div id="gPanel" style="display:none;position:fixed;left:0;right:0;top:0;height:42vh;z-index:1400;background:#fff;border-bottom:3px solid #ffb300">
+ <iframe id="gFrame" style="width:100%;height:100%;border:0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+ <button class="s" style="position:absolute;right:6px;bottom:6px;background:#fff" onclick="toggleGoogle(false)">✕ 閉じる</button>
+ <div style="position:absolute;left:6px;bottom:6px;background:#ffb300;color:#000;font-size:12px;font-weight:bold;padding:2px 8px;border-radius:8px">グーグルの見本（赤いピン）</div>
+</div>
 
 <script>
 'use strict';
-const APP_VERSION = '試作7 (2026-12-04)';
+const APP_VERSION = '試作8 (2026-12-04)';
 const $ = s => document.querySelector(s);
 
 /* ------------------------------------------------------------
@@ -742,8 +749,7 @@ async function autoSearch(){
     adLL={lat,lon,center:false,src:exact?'番地':'町'};
     if(exact){ addrNext(); return; }
     $('#adMsg').innerHTML=`<span class="warn">「${esc(title)}」の中心までしか分かりませんでした（数百mずれることがあります）。</span><br>
-      <button class="s pri" style="margin-top:6px" onclick="addrNext()">このまま地図に出して自分で合わせる</button>`;
-    $('#adMore').open=true;
+      <button class="s pri" style="margin-top:6px" onclick="addrNext();toggleGoogle(true)">地図に出して、グーグルと見比べて合わせる</button>`;
   }catch(e){
     adLL=null; $('#adMsg').innerHTML='<span style="color:#c00">'+esc(e.message.includes('fetch')?'通信できませんでした（電波を確認してください）':e.message)+'</span>';
     $('#adMore').open=true;
@@ -778,7 +784,15 @@ function addrNext(){
   nMap.setView([adLL.lat,adLL.lon],18);
   $('#cfTitle').textContent='「'+name+'」'+(adLL.src==='町'?'（町の中心です。大きく動かしてください）':adLL.src==='番地'?'（番地で見つけました）':'')+' の位置を確かめてください'; $('#confirmBar').style.display='block';
 }
-function cancelConfirm(){ if(cfMk){cfMk.remove();cfMk=null;} $('#confirmBar').style.display='none'; }
+function toggleGoogle(on){
+  const p=$('#gPanel'); if(on===undefined) on=p.style.display==='none';
+  if(on){ let a=($('#adAddr').value||'').trim(); if(!a) return alert('住所がありません。');
+    if(!/島根県/.test(a)) a=(/出雲市/.test(a)?'島根県':'島根県出雲市')+a;
+    const src='https://maps.google.com/maps?q='+encodeURIComponent(a)+'&z=18&output=embed';
+    if($('#gFrame').src!==src) $('#gFrame').src=src; p.style.display='block'; $('#gBtn').textContent='🗺 グーグルを閉じる'; }
+  else { p.style.display='none'; $('#gBtn').textContent='🗺 グーグルで見る'; }
+}
+function cancelConfirm(){ if(cfMk){cfMk.remove();cfMk=null;} $('#confirmBar').style.display='none'; toggleGoogle(false); }
 function saveConfirm(){
   if(!cfMk) return; const ll=cfMk.getLatLng(), g=cfMk._zgG;
   targets.push({id:Date.now()+''+Math.random().toString(36).slice(2,6), name:cfMk._zgName, lat:+ll.lat.toFixed(7), lon:+ll.lng.toFixed(7),
