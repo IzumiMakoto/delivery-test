@@ -77,6 +77,10 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 <header><h1>ゼンリンGPS（試作）</h1></header>
 <div class="home">
   <div class="ver" id="ver"></div>
+  <div class="card" id="fromApp" style="display:none;background:#fff8e1;border-color:#ffb300">
+    <b>配達アプリから来ました。</b>下の「地図パック（.zip）を取り込む」で、ゼンリン地図を取り込んでください。終わったら👇で戻ります。
+    <button class="big" style="margin:8px 0 0" onclick="fixGoBack()">◀ 配達アプリに戻る</button>
+  </div>
   <div class="card" id="status">読み込み中…</div>
   <button class="big" onclick="openNav()">🧭 ゼンリン地図で配達（GPS誘導）<small>地図をタップして配達先を登録 → 順番に案内</small></button>
   <button class="big" onclick="openAlign()">📌 ゼンリン地図の位置合わせ<small>地理院地図を「正」として、ゼンリン側を合わせる（パソコン向け）</small></button>
@@ -231,7 +235,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 
 <script>
 'use strict';
-const APP_VERSION = '試作13 (2026-12-05)';
+const APP_VERSION = '試作14 (2026-12-05)';
 const $ = s => document.querySelector(s);
 
 /* ------------------------------------------------------------
@@ -1127,6 +1131,7 @@ function startFixFromURL(){
   try{ await openDB(); await loadImagesFromDB(); }catch(e){ $('#status').textContent='保存領域が使えません：'+e.message; }
   refreshHome();
   startFixFromURL();
+  { const q=new URLSearchParams(location.search); if(q.get('import')==='1'){ try{ const b=q.get('back')||lsGet('zg_backURL',null); if(b && new URL(b,location.href).origin===location.origin){ fix.back=b; $('#fromApp').style.display='block'; } }catch(e){} } }
   if(location.protocol.startsWith('http')) loadMaster();
 })();
 </script>
