@@ -115,7 +115,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
     <input type="range" id="ovOp" min="0" max="100" value="50" oninput="setOverlayOp()" style="width:110px">
   </div>
   <div id="cpTable"></div>
-  <div style="font-size:12px;color:#666;margin-top:6px">目安：4〜5か所を、ページの四隅に散らして選ぶと正確になります。道路の交差点の中心、橋の端など「どちらの地図でもはっきり分かる所」を選んでください。ずれ（m）が大きい点は選び間違いの可能性があります。</div>
+  <div style="font-size:12px;color:#666;margin-top:6px">全ページを1枚につないでから、すべての点でまとめて合わせています（つなぎ目はずれません）。点は地図全体に散らし、実際に走ってずれていた場所に足すのが効果的です。1ページ1点でも全体の精度が上がります。道路の交差点の中心など「どちらの地図でもはっきり分かる所」を選んでください。「全体からのずれ」が8m以上（赤）の点は、選び間違いの可能性があります。</div>
 </div>
 </section>
 
@@ -198,7 +198,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 
 <script>
 'use strict';
-const APP_VERSION = '試作8.1 (2026-12-04)';
+const APP_VERSION = '試作9 (2026-12-04)';
 const $ = s => document.querySelector(s);
 
 /* ------------------------------------------------------------
@@ -291,7 +291,67 @@ function similarity2(pts, guess){ // 2点：複素数で 移動・回転・拡�
   // E = A0*x + A1*y + B0 ,  N = A1*x - A0*y + B1  （y は下向きなので符号を合わせる）
   return [A[0], A[1], B[0], A[1], -A[0], B[1]];
 }
+/* ------------------------------------------------------------
+   【新方式】1枚につないでから、まとめて合わせる
+   ゼンリンのページはすき間も重なりもなく並んでいるので、索引図の格子どおりに
+   縁どうしでつないだ「1枚の大きな地図（モザイク）」を作り、
+   その1枚を位置合わせの点すべてで地理院地図に合わせる（全体の形＋ゴムシート補正）。
+   ・グループA：ふつうの縮尺のページ（1マス＝1ページ）
+   ・グループB：2倍の範囲を載せたページ（1ページ＝2×2マス）
+------------------------------------------------------------ */
+const W0 = 2950, H0 = 3963;                 // 画像1枚（ページの左半分か右半分）の大きさの基準
+const GRID_A = {34:[6,-2],35:[6,-1],36:[4,0],37:[5,0],38:[6,0],40:[4,1],41:[5,1],42:[6,1],44:[4,2],45:[5,2],46:[6,2]};
+[[57,58,59,60,61,62],[63,64,65,66,67,68],[73,74,75,76,77,78],[79,80,81,82,83,84]].forEach((row,ri)=>row.forEach((pg,i)=>GRID_A[pg]=[i,3+ri]));
+const GRID_B = {30:[-2,1],31:[0,1],39:[2,1],32:[2,-1],33:[4,-2],56:[-2,3],72:[-2,5]};   // 左上のマス
+const SEAMS = {"31":[0.9996609020006781,-0.0020217336365933787],"58":[1.0003389830508476,-0.0032803431743628564],"64":[0.9986440677966102,-0.0020186727226848347],"57":[0.9993199591975519,-0.0012626262626262627],"59":[1.0017001020061205,-0.001516300227445034],"39":[1.0010176390773406,0.011877685114986101],"63":[1.0003389830508476,-0.006056018168054504],"37":[1.0013559322033898,0.0032803431743628564]};     // 指示書作成で手で合わせた左右のつなぎ目
+function dimsOf(k){ const im=images[k]; if(im) return [im.w,im.h]; const fr=FRAMES[k]; return fr? [fr[1][2]-fr[1][0], fr[1][3]-fr[1][1]] : [W0,H0]; }
+function mosaicInfo(k){
+  const pg=+k.slice(0,3), side=k.slice(-1); let g, c, r, f;
+  if(GRID_A[pg]){ g='A'; [c,r]=GRID_A[pg]; f=1; } else if(GRID_B[pg]){ g='B'; [c,r]=GRID_B[pg]; f=2; } else return null;
+  const [sx,sy]=SEAMS[String(pg)]||[1,0], [w,h]=dimsOf(k);
+  return {g, f, w, h, X0:c*2*W0+(side==='R'?sx*W0*f:0), Y0:r*H0+(side==='R'?sy*H0*f:0)};
+}
+const img2mos = (m,x,y) => [m.X0+x*W0*m.f/m.w, m.Y0+y*H0*m.f/m.h];
+const mos2img = (m,X,Y) => [(X-m.X0)*m.w/(W0*m.f), (Y-m.Y0)*m.h/(H0*m.f)];
+
+/* 薄板スプライン（ゴムシート）：全体の形で合わせたあとに残るずれを、点のまわりで滑らかに直す */
+const TPS_S = 1/10000;
+function tpsU(r){ return r<1e-12?0:r*r*Math.log(r); }
+function solveLin(M,b){ const n=b.length, A=M.map((r,i)=>[...r,...b[i]]), m=b[0].length;
+  for(let c=0;c<n;c++){ let p=c; for(let r=c+1;r<n;r++) if(Math.abs(A[r][c])>Math.abs(A[p][c])) p=r;
+    [A[c],A[p]]=[A[p],A[c]]; const d=A[c][c]; if(Math.abs(d)<1e-14) return null;
+    for(let r=0;r<n;r++) if(r!==c){ const f=A[r][c]/d; if(f) for(let k=c;k<n+m;k++) A[r][k]-=f*A[c][k]; } }
+  return A.map((r,i)=>r.slice(n).map(v=>v/r[i])); }
+function fitTPS(pts,res){ // pts:[[X,Y]], res:[[dE,dN]]
+  const n=pts.length, P=pts.map(([X,Y])=>[X*TPS_S,Y*TPS_S]), M=[], b=[];
+  for(let i=0;i<n;i++){ const row=[]; for(let j=0;j<n;j++) row.push(tpsU(Math.hypot(P[i][0]-P[j][0],P[i][1]-P[j][1]))+(i===j?1e-4:0)); row.push(1,P[i][0],P[i][1]); M.push(row); b.push(res[i]); }
+  for(let k=0;k<3;k++){ const row=[]; for(let j=0;j<n;j++) row.push(k===0?1:P[j][k-1]); row.push(0,0,0); M.push(row); b.push([0,0]); }
+  const sol=solveLin(M,b); return sol? {P, w:sol.slice(0,n), a:sol.slice(n)} : null; }
+function evalTPS(t,X,Y){ const x=X*TPS_S, y=Y*TPS_S; let e=t.a[0][0]+t.a[1][0]*x+t.a[2][0]*y, n=t.a[0][1]+t.a[1][1]*x+t.a[2][1]*y;
+  for(let i=0;i<t.P.length;i++){ const u=tpsU(Math.hypot(x-t.P[i][0],y-t.P[i][1])); e+=t.w[i][0]*u; n+=t.w[i][1]*u; } return [e,n]; }
+
+let WARP = {}, warpSig = '';
+function rebuildWarps(force){
+  const sig = JSON.stringify(calib)+'|'+Object.keys(images).sort().join(',');
+  if(!force && sig===warpSig) return; warpSig=sig; WARP={};
+  const G={A:[],B:[]};
+  for(const k in calib){ const m=mosaicInfo(k); if(!m) continue;
+    (calib[k]||[]).forEach((c,i)=>{ const [X,Y]=img2mos(m,c.x,c.y), [E,N]=ll2EN(c.lat,c.lon); G[m.g].push({x:X,y:Y,E,N,k,i}); }); }
+  for(const g in G){ const pts=G[g]; if(pts.length<3) continue;
+    const aff=lsqAffine(pts); if(!aff) continue;
+    const res=pts.map(p=>{ const [E,N]=applyT(aff,p.x,p.y); return [p.E-E,p.N-N]; });
+    const tps = pts.length>=4 ? fitTPS(pts.map(p=>[p.x,p.y]),res) : null;
+    const dev={}; pts.forEach((p,j)=>{ (dev[p.k]=dev[p.k]||[])[p.i]=Math.hypot(res[j][0],res[j][1]); });
+    WARP[g]={aff, tps, n:pts.length, dev, invA: (()=>{ const T=aff, d=T[0]*T[4]-T[1]*T[3]; return [T[4]/d,-T[1]/d,-T[3]/d,T[0]/d]; })()};
+  }
+}
+function warpEN(g,X,Y){ const w=WARP[g]; let [E,N]=applyT(w.aff,X,Y); if(w.tps){ const [dE,dN]=evalTPS(w.tps,X,Y); E+=dE; N+=dN; } return [E,N]; }
+function unwarp(g,E,N){ const w=WARP[g]; let [X,Y]=invT(w.aff,E,N);
+  for(let it=0;it<5;it++){ const [e,n]=warpEN(g,X,Y), dE=E-e, dN=N-n; X+=w.invA[0]*dE+w.invA[1]*dN; Y+=w.invA[2]*dE+w.invA[3]*dN; if(Math.hypot(dE,dN)<0.01) break; }
+  return [X,Y]; }
+
 function computeTransform(img){
+  // ページ単体の仮の合わせ（グループに入らないページ・点が足りないときの予備）
   const g = guessTransform(img);
   const cps = (calib[img.key]||[]).map(c=>{ const [E,N]=ll2EN(c.lat,c.lon); return {x:c.x,y:c.y,E,N}; });
   let T = g, how = '仮（索引図の式）';
@@ -300,11 +360,19 @@ function computeTransform(img){
   else if(cps.length>=3){ T = lsqAffine(cps)||g; how=cps.length+'点（精密）'; }
   img.T = T; img.how = how; img.ncp = cps.length;
   img.res = cps.map(p=>{ const [E,N]=applyT(T,p.x,p.y); return Math.hypot(E-p.E,N-p.N); });
-  return T;
+  // 新方式：1枚につないだ地図の全体合わせが使えるなら、そちらを使う
+  rebuildWarps(); const m=mosaicInfo(img.key);
+  img.mos = (m && WARP[m.g]) ? m : null;
+  if(img.mos){ const w=WARP[m.g]; img.how=`全体合わせ（${m.g==='A'?'ふつうの縮尺':'2倍範囲'}のページ全体で${w.n}点）`; img.res=(w.dev[img.key]||[]).map(v=>v||0);
+    const [a,b,c]=[[0,0],[img.w,0],[0,img.h]].map(([x,y])=>{ const [X,Y]=img2mos(m,x,y); return warpEN(m.g,X,Y); });
+    img.T=[(b[0]-a[0])/img.w,(c[0]-a[0])/img.h,a[0],(b[1]-a[1])/img.w,(c[1]-a[1])/img.h,a[1]]; }   // 目安用の近似
+  return img.T;
 }
+function recomputeAll(){ rebuildWarps(true); Object.values(images).forEach(computeTransform); }
 const applyT = (T,x,y) => [T[0]*x+T[1]*y+T[2], T[3]*x+T[4]*y+T[5]];
 function invT(T,E,N){ const det=T[0]*T[4]-T[1]*T[3]; E-=T[2]; N-=T[5]; return [(T[4]*E-T[1]*N)/det, (-T[3]*E+T[0]*N)/det]; }
-const imgLL = (img,x,y) => { const [E,N]=applyT(img.T,x,y); return EN2ll(E,N); };
+function imgEN(img,x,y){ if(img.mos&&WARP[img.mos.g]){ const [X,Y]=img2mos(img.mos,x,y); return warpEN(img.mos.g,X,Y); } return applyT(img.T,x,y); }
+const imgLL = (img,x,y) => { const [E,N]=imgEN(img,x,y); return EN2ll(E,N); };
 
 /* ------------------------------------------------------------
    保存（地図画像は IndexedDB、そのほかは localStorage）
@@ -331,7 +399,8 @@ const saveTargets = () => { lsSet('zg_targets',targets); lsSet('zg_cur',curIdx);
 
 async function loadImagesFromDB(){
   const all = await idb('readonly', st=>st.getAll());
-  for(const im of all){ im.url = URL.createObjectURL(im.blob); images[im.key]=im; computeTransform(im); }
+  for(const im of all){ im.url = URL.createObjectURL(im.blob); images[im.key]=im; }
+  recomputeAll();
 }
 function sortedKeys(){ return Object.keys(images).sort(); }
 
@@ -354,7 +423,7 @@ async function importImageFile(file, name){
   const rec = {key:info.key, page:info.page, side:info.side, w:cw, h:ch, blob};
   await idb('readwrite', st=>st.put(rec));
   if(images[info.key]) URL.revokeObjectURL(images[info.key].url);
-  rec.url = URL.createObjectURL(blob); images[info.key]=rec; computeTransform(rec);
+  rec.url = URL.createObjectURL(blob); images[info.key]=rec; recomputeAll();
   return true;
 }
 function progress(i,n){ const p=$('#prog'); p.style.display=n?'block':'none'; if(n) p.firstChild.style.width=(100*i/n)+'%'; }
@@ -409,7 +478,7 @@ $('#fPack').onchange = async e => {
       rec.url=URL.createObjectURL(blob); images[m.key]=rec;
     }
     const c=zip.file('位置合わせ.json'); if(c){ const j=JSON.parse(await c.async('string')); mergeCalib(j.calib||{}); }
-    Object.values(images).forEach(computeTransform);
+    recomputeAll();
     progress(0,0); refreshHome(); alert(meta.length+'枚の地図と位置合わせを取り込みました。');
   }catch(err){ progress(0,0); alert('取り込めませんでした：'+err.message); }
 };
@@ -418,7 +487,7 @@ function mergeCalib(c){ // 読み込んだ方を優先（同じページは入�
 }
 function exportCalib(){ download(new Blob([JSON.stringify({version:1,calib},null,1)],{type:'application/json'}),'位置合わせ_'+today()+'.json'); }
 $('#fCalib').onchange = async e => { const f=e.target.files[0]; e.target.value=''; if(!f) return;
-  try{ const j=JSON.parse(await f.text()); mergeCalib(j.calib||{}); Object.values(images).forEach(computeTransform); refreshHome(); alert('位置合わせを読み込みました。'); }
+  try{ const j=JSON.parse(await f.text()); mergeCalib(j.calib||{}); recomputeAll(); refreshHome(); alert('位置合わせを読み込みました。'); }
   catch(err){ alert('読み込めませんでした：'+err.message); } };
 function download(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000); }
 function today(){ const d=new Date(); return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0'); }
@@ -443,31 +512,49 @@ const ZenrinLayer = L.Layer.extend({
   setOnly(k){ this.opt.only=k; this.redraw(); },
   redraw(){
     if(!this._map) return;
-    const map=this._map, vb=map.getBounds().pad(0.3);
+    const map=this._map, vb=map.getBounds().pad(0.3), NX=4, NY=5;
     const keys = this.opt.only ? [this.opt.only] : sortedKeys();
     const want = new Set();
     for(const k of keys){
       const im=images[k]; if(!im||!im.T) continue;
-      const c=[[0,0],[im.w,0],[im.w,im.h],[0,im.h]].map(([x,y])=>imgLL(im,x,y));
-      if(!vb.intersects(L.latLngBounds(c))) continue;
+      const V=[]; for(let j=0;j<=NY;j++){ const row=[]; for(let i=0;i<=NX;i++) row.push(imgLL(im,i*im.w/NX,j*im.h/NY)); V.push(row); }
+      if(!vb.intersects(L.latLngBounds([V[0][0],V[0][NX],V[NY][0],V[NY][NX]]))) continue;
       want.add(k);
-      let el=this._els[k];
-      if(!el){ el=this._els[k]=document.createElement('img'); el.src=im.url; el.draggable=false;
-        Object.assign(el.style,{position:'absolute',left:0,top:0,transformOrigin:'0 0',maxWidth:'none',pointerEvents:'none',userSelect:'none'});
-        this._c.appendChild(el); }
-      else if(el.src!==im.url) el.src=im.url;
-      const p0=map.latLngToLayerPoint(imgLL(im,0,0)), p1=map.latLngToLayerPoint(imgLL(im,im.w,0)), p2=map.latLngToLayerPoint(imgLL(im,0,im.h));
-      el.style.width=im.w+'px'; el.style.height=im.h+'px';
-      el.style.transform=`matrix(${(p1.x-p0.x)/im.w},${(p1.y-p0.y)/im.w},${(p2.x-p0.x)/im.h},${(p2.y-p0.y)/im.h},${p0.x},${p0.y})`;
+      const P=V.map(row=>row.map(ll=>map.latLngToLayerPoint(ll)));
+      let els=this._els[k];
+      if(!els||els.url!==im.url){ if(els) els.forEach(e=>e.remove()); els=this._els[k]=[]; els.url=im.url;
+        for(let t=0;t<NX*NY*2;t++){ const el=document.createElement('img'); el.src=im.url; el.draggable=false;
+          Object.assign(el.style,{position:'absolute',left:0,top:0,width:im.w+'px',height:im.h+'px',transformOrigin:'0 0',maxWidth:'none',pointerEvents:'none',userSelect:'none'});
+          this._c.appendChild(el); els.push(el); } }
+      let t=0;
+      for(let j=0;j<NY;j++) for(let i=0;i<NX;i++){
+        const sx=[i*im.w/NX,(i+1)*im.w/NX], sy=[j*im.h/NY,(j+1)*im.h/NY];
+        const tri=[[[sx[0],sy[0]],[sx[1],sy[0]],[sx[0],sy[1]], P[j][i],P[j][i+1],P[j+1][i]],
+                   [[sx[1],sy[1]],[sx[0],sy[1]],[sx[1],sy[0]], P[j+1][i+1],P[j+1][i],P[j][i+1]]];
+        for(const [s0,s1,s2,d0,d1,d2] of tri){
+          const el=els[t++];
+          // 画像の三角形 → 画面の三角形 の写し方（アフィン）
+          const a1=s1[0]-s0[0], b1=s1[1]-s0[1], a2=s2[0]-s0[0], b2=s2[1]-s0[1], det=a1*b2-a2*b1;
+          const u1=d1.x-d0.x, v1=d1.y-d0.y, u2=d2.x-d0.x, v2=d2.y-d0.y;
+          const A=(u1*b2-u2*b1)/det, C=(u2*a1-u1*a2)/det, B=(v1*b2-v2*b1)/det, D=(v2*a1-v1*a2)/det;
+          const E=d0.x-A*s0[0]-C*s0[1], F=d0.y-B*s0[0]-D*s0[1];
+          el.style.transform=`matrix(${A},${B},${C},${D},${E},${F})`;
+          // 三角形で切り抜く（境目に細いすき間が出ないよう、少しだけ大きめに）
+          const cx=(s0[0]+s1[0]+s2[0])/3, cy=(s0[1]+s1[1]+s2[1])/3, g=1.004;
+          el.style.clipPath=`polygon(${[s0,s1,s2].map(([x,y])=>((cx+(x-cx)*g).toFixed(1)+'px '+(cy+(y-cy)*g).toFixed(1)+'px')).join(',')})`;
+        }
+      }
     }
-    for(const k in this._els) if(!want.has(k)){ this._els[k].remove(); delete this._els[k]; }
+    for(const k in this._els) if(!want.has(k)){ this._els[k].forEach(e=>e.remove()); delete this._els[k]; }
   }
 });
 
 /* 緯度経度 → どのページのどこか（重なりは後の画像を優先） */
 function llToImage(lat,lon){
   const [E,N]=ll2EN(lat,lon); let hit=null;
-  for(const k of sortedKeys()){ const im=images[k]; if(!im.T) continue; const [x,y]=invT(im.T,E,N);
+  const mosXY={}; for(const g in WARP) mosXY[g]=unwarp(g,E,N);
+  for(const k of sortedKeys()){ const im=images[k]; if(!im.T) continue;
+    const [x,y]= (im.mos&&mosXY[im.mos.g]) ? mos2img(im.mos,...mosXY[im.mos.g]) : invT(im.T,E,N);
     if(x>=0&&y>=0&&x<im.w&&y<im.h) hit={key:k,x,y}; }
   return hit;
 }
@@ -482,11 +569,11 @@ function refreshHome(){
   $('#ver').textContent='バージョン '+APP_VERSION;
   document.querySelectorAll('.verTag').forEach(e=>e.textContent=' '+APP_VERSION);
   const keys=sortedKeys(); const n=keys.length;
-  const nAligned=keys.filter(k=>(calib[k]||[]).length>=3).length;
+  const nAligned=keys.filter(k=>images[k].mos).length; const nPts=Object.values(calib).reduce((a,v)=>a+(v||[]).length,0);
   const left=targets.filter(t=>!t.done).length;
   $('#status').innerHTML = n
-    ? `地図：<b>${n}枚</b>取り込み済み／位置合わせ（3点以上）：<b>${nAligned}枚</b><br>配達先：${targets.length}件（残り${left}件）`
-      + (nAligned<n?'<br><span class="warn">位置合わせが済んでいないページは、仮の位置（数十mずれることがあります）で表示します。</span>':'')
+    ? `地図：<b>${n}枚</b>取り込み済み／1枚につないで全体合わせ：<b>${nAligned}枚</b>（位置合わせの点 ${nPts}点）<br>配達先：${targets.length}件（残り${left}件）`
+      + (nAligned<n?'<br><span class="warn">全体合わせに入っていないページは、仮の位置（数十mずれることがあります）で表示します。</span>':'')
     : '<span class="warn">地図がまだ取り込まれていません。下の「地図画像（JPG）を選んで取り込む」から始めてください。</span>';
 }
 
@@ -504,7 +591,7 @@ function openAlign(){
       if(x<0||y<0||x>im.w||y>im.h) return; setPending(x,y); });
     gMap.on('click',e=>{ if(!pending) return;
       (calib[curKey]=calib[curKey]||[]).push({x:+pending.x.toFixed(1),y:+pending.y.toFixed(1),lat:+e.latlng.lat.toFixed(7),lon:+e.latlng.lng.toFixed(7)});
-      saveCalib(); cancelPending(); computeTransform(images[curKey]); drawCps(); if(ovLayer) ovLayer.redraw(); });
+      saveCalib(); cancelPending(); recomputeAll(); drawCps(); if(ovLayer) ovLayer.redraw(); });
   }
   const sel=$('#pgSel'); sel.innerHTML=keys.map(k=>`<option value="${k}">${pageLabel(k)}（${(calib[k]||[]).length}点）</option>`).join('');
   const k = curKey && images[curKey] ? curKey : keys[0]; sel.value=k;
@@ -542,7 +629,7 @@ async function flipImage(){
   await idb('readwrite',st=>st.put(rec));
   URL.revokeObjectURL(im.url); rec.url=URL.createObjectURL(blob); images[curKey]=rec;
   (calib[curKey]||[]).forEach(c=>{ c.x=+(im.w-c.x).toFixed(1); c.y=+(im.h-c.y).toFixed(1); }); saveCalib();
-  computeTransform(rec); selectImage(curKey); if(ovLayer) ovLayer.redraw(); if(nZen) nZen.redraw();
+  recomputeAll(); selectImage(curKey); if(ovLayer) ovLayer.redraw(); if(nZen) nZen.redraw();
 }
 function cancelPending(){ pending=null; if(pendMk){pendMk.remove();pendMk=null;} if(predMk){predMk.remove();predMk=null;} updateAlignMsg(); }
 function syncRight(){ if(!curKey) return; const c=zMap.getCenter(); gMap.setView(imgLL(images[curKey],c.lng,-c.lat), Math.max(gMap.getZoom(),17)); }
@@ -559,16 +646,16 @@ function drawCps(){
     zMarkers.push(L.marker([-c.y,c.x],{icon:L.divIcon({className:'cpIcon',html:String(i+1)})}).addTo(zMap));
     gMarkers.push(L.marker([c.lat,c.lon],{icon:L.divIcon({className:'cpIcon g',html:String(i+1)})}).addTo(gMap));
   });
-  const cls=r=>r<3?'res-ok':r<8?'res-mid':'res-ng';
-  $('#cpTable').innerHTML = cps.length ? '<table class="cp"><tr><th>点</th><th>ずれ</th><th></th></tr>'+cps.map((c,i)=>
-    `<tr><td>${i+1}</td><td class="${cls(im.res[i]||0)}">${cps.length>=3?(im.res[i]||0).toFixed(1)+' m':'（3点目から計算）'}</td>
+  const cls=r=>r<4?'res-ok':r<8?'res-mid':'res-ng';
+  $('#cpTable').innerHTML = cps.length ? '<table class="cp"><tr><th>点</th><th>全体からのずれ</th><th></th></tr>'+cps.map((c,i)=>
+    `<tr><td>${i+1}</td><td class="${cls(im.res[i]||0)}">${(cps.length>=3||im.mos)?(im.res[i]||0).toFixed(1)+' m':'（3点目から計算）'}</td>
      <td><button class="s" onclick="zoomCp(${i})">見る</button> <button class="s red" onclick="delCp(${i})">消す</button></td></tr>`).join('')+'</table>'
     : '<div style="color:#777">まだ点がありません。</div>';
   const o=$('#pgSel').querySelector(`option[value="${curKey}"]`); if(o) o.textContent=`${pageLabel(curKey)}（${cps.length}点）`;
   updateAlignMsg();
 }
 function zoomCp(i){ const c=calib[curKey][i]; zMap.setView([-c.y,c.x],1); gMap.setView([c.lat,c.lon],18); }
-function delCp(i){ if(!confirm((i+1)+'番の点を消しますか？')) return; calib[curKey].splice(i,1); saveCalib(); computeTransform(images[curKey]); drawCps(); if(ovLayer) ovLayer.redraw(); }
+function delCp(i){ if(!confirm((i+1)+'番の点を消しますか？')) return; calib[curKey].splice(i,1); saveCalib(); recomputeAll(); drawCps(); if(ovLayer) ovLayer.redraw(); }
 function toggleOverlay(){
   if($('#ovChk').checked){ ovLayer=new ZenrinLayer({opacity:$('#ovOp').value/100, only:curKey}).addTo(gMap); }
   else if(ovLayer){ ovLayer.remove(); ovLayer=null; }
