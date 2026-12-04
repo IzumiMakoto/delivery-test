@@ -193,11 +193,13 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
  <div id="fixMsg"></div>
  <div class="row">
   <button class="s big2" id="fixModeMap" onclick="setFixMode('map')">① 地図を動かす</button>
-  <button class="s big2" id="fixModeZen" onclick="setFixMode('zen')">② ゼンリンをずらす</button>
+  <button class="s big2" id="fixModeZen" onclick="setFixMode('zen')">② ゼンリンを引っぱる</button>
+  <button class="s" onclick="addAnchor()" title="ここはもう合っているので動かさない">📌 ここは固定</button>
  </div>
+ <div class="row" style="margin-top:6px;font-size:13px">引っぱりが効く範囲 <input type="range" id="fixR" min="40" max="400" step="10" value="150" oninput="fixRChange()" style="width:130px;vertical-align:middle"> <b id="fixRv">150m</b></div>
  <div class="row" style="margin-top:6px;justify-content:space-between">
-  <div class="row"><button class="s" onclick="undoFix()">↩ 直しを1つ取り消す</button><button class="s" id="fixBack" style="display:none" onclick="fixGoBack()">◀ 配達アプリに戻る</button></div>
-  <div class="row"><button class="s" onclick="exitFix()">終わる</button><button class="s pri big2" onclick="confirmFix()">③ ここで確定</button></div>
+  <div class="row"><button class="s" onclick="undoFix()">↩ 1つ取り消す</button><button class="s" id="fixBack" onclick="fixGoBack()">◀ 配達アプリに戻る</button></div>
+  <div class="row"><button class="s" onclick="exitFix()">終わる</button><button class="s pri big2" onclick="confirmFix()">③ 確定</button></div>
  </div>
 </div>
 <div id="confirmBar" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:1500;background:#fff8e1;border-top:3px solid #ffb300;padding:10px">
@@ -218,7 +220,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 
 <script>
 'use strict';
-const APP_VERSION = '試作10 (2026-12-04)';
+const APP_VERSION = '試作11 (2026-12-05)';
 const $ = s => document.querySelector(s);
 
 /* ------------------------------------------------------------
@@ -356,7 +358,7 @@ function rebuildWarps(force){
   if(!force && sig===warpSig) return; warpSig=sig; WARP={};
   const G={A:[],B:[]};
   for(const k in calib){ const m=mosaicInfo(k); if(!m) continue;
-    (calib[k]||[]).forEach((c,i)=>{ const [X,Y]=img2mos(m,c.x,c.y), [E,N]=ll2EN(c.lat,c.lon); G[m.g].push({x:X,y:Y,E,N,k,i,fix:!!c.fix}); }); }
+    (calib[k]||[]).forEach((c,i)=>{ const [X,Y]=img2mos(m,c.x,c.y), [E,N]=ll2EN(c.lat,c.lon); G[m.g].push({x:X,y:Y,E,N,k,i,fix:!!c.fix,r:c.r}); }); }
   for(const g in G){ const all=G[g], pts=all.filter(p=>!p.fix), fixes=all.filter(p=>p.fix); if(pts.length<3) continue;
     const aff=lsqAffine(pts); if(!aff) continue;
     const res=pts.map(p=>{ const [E,N]=applyT(aff,p.x,p.y); return [p.E-E,p.N-N]; });
@@ -365,18 +367,19 @@ function rebuildWarps(force){
     WARP[g]={aff, tps, n:pts.length, dev, invA: (()=>{ const T=aff, d=T[0]*T[4]-T[1]*T[3]; return [T[4]/d,-T[1]/d,-T[3]/d,T[0]/d]; })()};
     // 「ずれ直し」の点：その点から FIX_RADIUS_M 以内だけを動かす（それより遠い所はまったく変えない）
     if(fixes.length){
-      const w=WARP[g], mpp=Math.sqrt(Math.abs(aff[0]*aff[4]-aff[1]*aff[3])), R=FIX_RADIUS_M/mpp;
+      const w=WARP[g], mpp=Math.sqrt(Math.abs(aff[0]*aff[4]-aff[1]*aff[3]));
+      const Rs=fixes.map(f=>(f.r||FIX_RADIUS_M)/mpp);
       const base=fixes.map(f=>{ let [E,N]=applyT(aff,f.x,f.y); if(tps){ const [a,b]=evalTPS(tps,f.x,f.y); E+=a; N+=b; } return [f.E-E,f.N-N]; });
-      const M=fixes.map(a=>fixes.map(b=>wendland(Math.hypot(a.x-b.x,a.y-b.y)/R)));
+      const M=fixes.map((a,i)=>fixes.map((b,j)=>wendland(Math.hypot(a.x-b.x,a.y-b.y)/Rs[j])+(i===j?1e-6:0)));
       const c=solveLin(M,base);
-      if(c){ w.fix={P:fixes.map(f=>[f.x,f.y]), c, R}; fixes.forEach((f,j)=>{ (dev[f.k]=dev[f.k]||[])[f.i]=Math.hypot(base[j][0],base[j][1]); }); w.nfix=fixes.length; }
+      if(c){ w.fix={P:fixes.map(f=>[f.x,f.y]), c, R:Rs}; fixes.forEach((f,j)=>{ (dev[f.k]=dev[f.k]||[])[f.i]=Math.hypot(base[j][0],base[j][1]); }); w.nfix=fixes.length; }
     }
   }
 }
 const FIX_RADIUS_M = 200;      // ずれ直し1点が効く範囲（m）
 function wendland(q){ return q>=1?0:Math.pow(1-q,4)*(4*q+1); }
 function warpEN(g,X,Y){ const w=WARP[g]; let [E,N]=applyT(w.aff,X,Y); if(w.tps){ const [dE,dN]=evalTPS(w.tps,X,Y); E+=dE; N+=dN; }
-  if(w.fix){ const f=w.fix; for(let i=0;i<f.P.length;i++){ const q=Math.hypot(X-f.P[i][0],Y-f.P[i][1])/f.R; if(q<1){ const v=wendland(q); E+=v*f.c[i][0]; N+=v*f.c[i][1]; } } }
+  if(w.fix){ const f=w.fix; for(let i=0;i<f.P.length;i++){ const q=Math.hypot(X-f.P[i][0],Y-f.P[i][1])/f.R[i]; if(q<1){ const v=wendland(q); E+=v*f.c[i][0]; N+=v*f.c[i][1]; } } }
   return [E,N]; }
 function unwarp(g,E,N){ const w=WARP[g]; let [X,Y]=invT(w.aff,E,N);
   for(let it=0;it<5;it++){ const [e,n]=warpEN(g,X,Y), dE=E-e, dN=N-n; X+=w.invA[0]*dE+w.invA[1]*dN; Y+=w.invA[2]*dE+w.invA[3]*dN; if(Math.hypot(dE,dN)<0.01) break; }
@@ -929,64 +932,116 @@ function saveConfirm(){
    十字の下のゼンリンの点 ⇔ 十字の下の地理院の場所 が、位置合わせの点として1つ増える。
    ゴムシート方式なので、直した場所の周りだけが動き、遠くのページはほとんど変わらない。
 ------------------------------------------------------------ */
-const fix={on:false, mode:'map', dx:0, dy:0, drag:null, stack:lsGet('zg_fixStack',[]), prevOp:1, back:null};
+const fix={on:false, mode:'map', drag:null, prov:null, stack:lsGet('zg_fixStack',[]), prevOp:1, back:null, pins:null, raf:0};
 function fixMsg(t){ $('#fixMsg').innerHTML=t; }
+function fixR(){ return +$('#fixR').value; }
+function fixRChange(){ $('#fixRv').textContent=fixR()+'m'; lsSet('zg_fixR',fixR()); if(fix.prov){ fix.prov.obj.r=fixR(); fixLive(); } drawFixPins(); }
 function enterFix(){
   if(!sortedKeys().length) return alert('先に地図を取り込んでください。');
   if(!nMap) openNav();
   fix.on=true; follow=false; $('#followBtn').style.background='#fff';
   fix.prevOp=nZen.opt.opacity; nZen.setOpacity(0.55); $('#navOp').value=55;
+  $('#fixR').value=lsGet('zg_fixR',150); $('#fixRv').textContent=fixR()+'m';
   $('#fixCross').style.display='block'; $('#fixBar').style.display='block'; $('#navPanel').style.visibility='hidden';
-  nMap.on('zoomstart',fixResetOffset);
+  if(!fix.pins) fix.pins=L.layerGroup(); fix.pins.addTo(nMap); drawFixPins();
   setFixMode('map');
 }
 function exitFix(){
-  fix.on=false; fixResetOffset(); setFixMode('map'); nMap.off('zoomstart',fixResetOffset);
+  if(fix.prov && !confirm('まだ「③ 確定」していない引っぱりがあります。取り消して終わりますか？')) return;
+  cancelProv(); fix.on=false; setFixMode('map'); if(fix.pins) fix.pins.remove();
   nZen.setOpacity(fix.prevOp); $('#navOp').value=Math.round(fix.prevOp*100);
   $('#fixCross').style.display='none'; $('#fixBar').style.display='none'; $('#navPanel').style.visibility='';
+  if(fix.back) fixGoBack();     // 配達アプリから来たときは、そのまま配達アプリへ戻る
 }
 function setFixMode(m){
   fix.mode=m; $('#fixModeMap').classList.toggle('modeOn',m==='map'); $('#fixModeZen').classList.toggle('modeOn',m==='zen');
   if(!nMap) return;
-  if(m==='zen'){ nMap.dragging.disable(); fixMsg('<b>② 指でなぞって、ゼンリン（うすい方）だけを動かし</b>、十字のところで地理院地図の道路と重ねてください。重なったら「③ ここで確定」。');}
-  else { nMap.dragging.enable(); fixMsg('<b>① ずれている場所を、赤い十字の真ん中に持ってきてください</b>（交差点など目印になる所）。大きく拡大すると正確になります。');}
+  if(m==='zen'){ nMap.dragging.disable(); fixMsg('<b>② 赤い十字の所のゼンリンを、指でなぞって引っぱってください。</b>ゴムのように周りも一緒に曲がります。地理院地図の道路と重なったら「③ 確定」。合っている所は先に「📌 ここは固定」しておくと動きません。');}
+  else { nMap.dragging.enable(); fixMsg('<b>① ずれている所を、赤い十字の真ん中に持ってきてください</b>（交差点など）。大きく拡大すると正確です。赤い点＝引っぱった所、青い点＝固定した所（点をタップで消せます）。');}
 }
-function fixApplyOffset(){ if(nZen&&nZen._c) nZen._c.style.transform=(fix.dx||fix.dy)?`translate(${fix.dx}px,${fix.dy}px)`:''; }
-function fixResetOffset(){ fix.dx=0; fix.dy=0; fixApplyOffset(); }
 function fixPt(e){ const t=e.touches?e.touches[0]:e; return {x:t.clientX,y:t.clientY}; }
-function fixDown(e){ if(!fix.on||fix.mode!=='zen') return; if(e.touches&&e.touches.length>1) return; const p=fixPt(e); fix.drag={x:p.x-fix.dx,y:p.y-fix.dy}; e.preventDefault(); e.stopPropagation(); }
-function fixMove(e){ if(!fix.drag) return; const p=fixPt(e); fix.dx=p.x-fix.drag.x; fix.dy=p.y-fix.drag.y; fixApplyOffset(); e.preventDefault(); e.stopPropagation(); }
-function fixUp(){ fix.drag=null; }
+function fixCenter(){ const sz=nMap.getSize(); return L.point(sz.x/2,sz.y/2); }
+function fixDown(e){
+  if(!fix.on||fix.mode!=='zen') return; if(e.touches&&e.touches.length>1) return;
+  e.preventDefault(); e.stopPropagation();
+  if(!fix.prov){ // 十字の下のゼンリンの点をつまむ
+    const llC=nMap.containerPointToLatLng(fixCenter());
+    const near=findNearFix(llC);
+    if(near){ // 前に直した点（固定・引っぱり）と同じ所なら、その点をつまみ直す（点が重なって計算が壊れないように）
+      fix.prov={key:near.k,obj:near.c,startLL:llC,old:{lat:near.c.lat,lon:near.c.lon,anchor:near.c.anchor,r:near.c.r}};
+      delete near.c.anchor; near.c.r=fixR();
+    } else {
+      const hit=llToImage(llC.lat,llC.lng);
+      if(!hit){ alert('十字の下にゼンリン地図がありません。'); return; }
+      const obj={x:+hit.x.toFixed(1),y:+hit.y.toFixed(1),lat:+llC.lat.toFixed(7),lon:+llC.lng.toFixed(7),fix:Date.now(),r:fixR()};
+      calib[hit.key]=(calib[hit.key]||[]).concat([obj]); fix.prov={key:hit.key,obj,startLL:llC};
+    }
+  }
+  const p=fixPt(e), cur=nMap.latLngToContainerPoint([fix.prov.obj.lat,fix.prov.obj.lon]);
+  fix.drag={x0:p.x,y0:p.y,cx:cur.x,cy:cur.y};
+}
+function fixMove(e){
+  if(!fix.drag) return; e.preventDefault(); e.stopPropagation();
+  const p=fixPt(e), ll=nMap.containerPointToLatLng(L.point(fix.drag.cx+p.x-fix.drag.x0, fix.drag.cy+p.y-fix.drag.y0));
+  fix.prov.obj.lat=+ll.lat.toFixed(7); fix.prov.obj.lon=+ll.lng.toFixed(7);
+  if(!fix.raf) fix.raf=requestAnimationFrame(()=>{ fix.raf=0; fixLive(); });
+}
+function fixUp(){ if(fix.drag){ fix.drag=null; fixLive(); if(fix.prov){ const d=distM({lat:fix.prov.startLL.lat,lon:fix.prov.startLL.lng},{lat:fix.prov.obj.lat,lon:fix.prov.obj.lon});
+  fixMsg(`引っぱり中：<b>${d.toFixed(1)}m</b>（${pageLabel(fix.prov.key)}）。ずれていればもう一度なぞって調整、合っていれば「<b>③ 確定</b>」。`); } } }
+function fixLive(){ recomputeAll(); nZen.redraw(); drawFixPins(); }     // 引っぱった形をその場で地図に反映（離しても戻らない）
 (function(){ const el=document.getElementById('nMap');
   ['mousedown','touchstart'].forEach(ev=>el.addEventListener(ev,fixDown,{capture:true,passive:false}));
   ['mousemove','touchmove'].forEach(ev=>window.addEventListener(ev,fixMove,{capture:true,passive:false}));
   ['mouseup','touchend','touchcancel'].forEach(ev=>window.addEventListener(ev,fixUp,{capture:true})); })();
+function cancelProv(){ if(!fix.prov) return; const p=fix.prov;
+  if(p.old){ Object.assign(p.obj,{lat:p.old.lat,lon:p.old.lon,r:p.old.r}); if(p.old.anchor) p.obj.anchor=true; }
+  else { const a=calib[p.key]||[], i=a.indexOf(p.obj); if(i>=0) a.splice(i,1); }
+  fix.prov=null; fixLive(); }
+// 十字の所（画面上で4m以内）に、前に直した点があれば返す
+function findNearFix(ll){ let best=null, bd=4;
+  for(const k in calib) (calib[k]||[]).forEach(c=>{ if(!c.fix||!images[k]) return; const p=imgLL(images[k],c.x,c.y), d=distM({lat:p[0],lon:p[1]},{lat:ll.lat,lon:ll.lng}); if(d<bd){ bd=d; best={k,c}; } });
+  return best; }
 function confirmFix(){
-  if(Math.hypot(fix.dx,fix.dy)<1) return alert('まだゼンリンをずらしていません。「② ゼンリンをずらす」を押してから、指でなぞって重ねてください。');
-  const sz=nMap.getSize(), c=L.point(sz.x/2,sz.y/2);
-  const llDst=nMap.containerPointToLatLng(c), llSrc=nMap.containerPointToLatLng(c.subtract(L.point(fix.dx,fix.dy)));
-  const hit=llToImage(llSrc.lat,llSrc.lng);
+  if(!fix.prov) return alert('まだ引っぱっていません。「② ゼンリンを引っぱる」を押してから、十字の所をなぞってください。');
+  const p=fix.prov, d=distM({lat:p.startLL.lat,lon:p.startLL.lng},{lat:p.obj.lat,lon:p.obj.lon});
+  if(!p.old){ fix.stack.push({key:p.key,t:p.obj.fix}); lsSet('zg_fixStack',fix.stack.slice(-100)); }
+  fix.prov=null; saveCalib(); fixLive(); refreshHome();
+  fixMsg(`✅ <b>${pageLabel(p.key)}を ${d.toFixed(1)}m 引っぱって直しました。</b> 続けて①から別の所を直せます。`);
+  setTimeout(()=>{ if(fix.on&&!fix.prov) setFixMode('map'); },3000);
+}
+function addAnchor(){
+  if(!fix.on) return; if(fix.prov) return alert('先に今の引っぱりを「③ 確定」するか、「↩ 1つ取り消す」で取り消してください。');
+  const llC=nMap.containerPointToLatLng(fixCenter());
+  const near=findNearFix(llC);
+  if(near){ near.c.anchor=true; near.c.r=fixR(); saveCalib(); fixLive(); fixMsg('📌 この点を、今の位置で固定しました。'); return; }
+  const hit=llToImage(llC.lat,llC.lng);
   if(!hit) return alert('十字の下にゼンリン地図がありません。');
-  const moved=distM({lat:llSrc.lat,lon:llSrc.lng},{lat:llDst.lat,lon:llDst.lng});
-  const cp={x:+hit.x.toFixed(1),y:+hit.y.toFixed(1),lat:+llDst.lat.toFixed(7),lon:+llDst.lng.toFixed(7),fix:Date.now()};
-  calib[hit.key]=(calib[hit.key]||[]).concat([cp]); saveCalib();
-  fix.stack.push({key:hit.key,t:cp.fix}); lsSet('zg_fixStack',fix.stack.slice(-50));
-  fixResetOffset(); recomputeAll(); nZen.redraw(); drawTargets(); refreshHome();
-  fixMsg(`✅ <b>${pageLabel(hit.key)}を ${moved.toFixed(1)}m 直しました。</b> 他にもずれている所があれば、①から続けてください。`);
-  setTimeout(()=>{ if(fix.on) setFixMode('map'); },3500);
+  const obj={x:+hit.x.toFixed(1),y:+hit.y.toFixed(1),lat:+llC.lat.toFixed(7),lon:+llC.lng.toFixed(7),fix:Date.now(),r:fixR(),anchor:true};
+  calib[hit.key]=(calib[hit.key]||[]).concat([obj]); fix.stack.push({key:hit.key,t:obj.fix}); lsSet('zg_fixStack',fix.stack.slice(-100));
+  saveCalib(); fixLive(); fixMsg('📌 ここを固定しました。この点は、近くを引っぱっても動きません。');
 }
 function undoFix(){
+  if(fix.prov){ cancelProv(); fixMsg('↩ 引っぱりを取り消しました。'); return; }
   const last=fix.stack.pop(); if(!last) return alert('取り消せる直しはありません。');
   const arr=calib[last.key]||[]; const i=arr.findIndex(c=>c.fix===last.t);
-  if(i>=0){ arr.splice(i,1); saveCalib(); recomputeAll(); nZen.redraw(); }
+  if(i>=0){ arr.splice(i,1); saveCalib(); fixLive(); }
   lsSet('zg_fixStack',fix.stack); fixMsg('↩ 直前の直し（'+pageLabel(last.key)+'）を取り消しました。');
 }
-function fixGoBack(){ if(fix.back) location.href=fix.back; }
-/* 配達アプリなどから「?fix=1&lat=..&lon=..&z=..&back=..」で開かれたら、その場所でずれ直しを始める */
+function drawFixPins(){
+  if(!fix.pins||!fix.on) return; fix.pins.clearLayers();
+  for(const k in calib) (calib[k]||[]).forEach(c=>{ if(!c.fix) return;
+    const isProv=fix.prov&&fix.prov.obj===c, col=c.anchor?'#1565c0':'#e0245e';
+    if(isProv) L.circle([c.lat,c.lon],{radius:c.r||FIX_RADIUS_M,color:col,weight:1,dashArray:'6 6',fill:false,interactive:false}).addTo(fix.pins);
+    const m=L.circleMarker([c.lat,c.lon],{radius:isProv?9:7,color:'#fff',weight:2,fillColor:col,fillOpacity:1}).addTo(fix.pins);
+    if(!isProv) m.on('click',()=>{ if(!confirm((c.anchor?'固定':'引っぱり')+'の点を消しますか？（その周りは元の形に戻ります）')) return;
+      const a=calib[k], i=a.indexOf(c); if(i>=0){ a.splice(i,1); saveCalib(); fixLive(); } });
+  });
+}
+function fixGoBack(){ const b=fix.back||lsGet('zg_backURL',null); if(b) location.href=b; else alert('戻り先の配達アプリが分かりません。配達アプリを開き直してください。'); }
 function startFixFromURL(){
   const q=new URLSearchParams(location.search); if(q.get('fix')!=='1') return;
   const lat=+q.get('lat'), lon=+q.get('lon'), z=+q.get('z')||18;
-  try{ const b=q.get('back'); if(b && new URL(b,location.href).origin===location.origin){ fix.back=b; $('#fixBack').style.display=''; } }catch(e){}
+  try{ const b=q.get('back')||lsGet('zg_backURL',null); if(b && new URL(b,location.href).origin===location.origin){ fix.back=b; } }catch(e){}
   openNav(); stopNav(); follow=false;
   if(isFinite(lat)&&isFinite(lon)&&lat) setTimeout(()=>nMap.setView([lat,lon],Math.max(17,Math.min(21,z))),80);
   setTimeout(enterFix,150);
