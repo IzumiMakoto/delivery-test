@@ -57,6 +57,13 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 @keyframes bl{50%{box-shadow:0 0 0 10px #e5393555}}
 .tgLbl{background:#fffd;border:1px solid #333;border-radius:4px;padding:0 4px;font-size:13px;font-weight:bold;white-space:nowrap}
 #listBody{flex:1;overflow:auto;padding:10px}
+#fixCross{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;z-index:950;pointer-events:none;display:none}
+#fixCross:before,#fixCross:after{content:"";position:absolute;background:#e0245e;box-shadow:0 0 0 1px #fff}
+#fixCross:before{left:31px;top:0;width:2px;height:64px}#fixCross:after{top:31px;left:0;height:2px;width:64px}
+#fixBar{display:none;position:fixed;left:0;right:0;bottom:0;z-index:1600;background:#fff3f6;border-top:3px solid #e0245e;padding:10px}
+#fixBar .big2{font-size:16px;padding:10px 14px}
+#fixMsg{font-size:14px;line-height:1.5;margin-bottom:6px}
+.modeOn{background:#e0245e!important;color:#fff!important;border-color:#e0245e!important}
 .pt{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #dde;border-radius:8px;padding:8px;margin-bottom:6px}
 .pt .n{flex:1}
 .prog{height:8px;background:#e3e8ee;border-radius:4px;overflow:hidden;margin:6px 0}
@@ -129,6 +136,8 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
   <button class="fab" style="top:10px" id="followBtn" onclick="toggleFollow()" title="現在地に追従">◎</button>
   <button class="fab" style="top:66px" onclick="addHere()" title="今いる場所を配達先に登録">＋</button>
   <button class="fab" style="top:122px" onclick="openAddr()" title="住所で追加（グーグルで検索）">🔍</button>
+  <button class="fab" style="top:178px" onclick="enterFix()" title="ゼンリンのずれを直す">📐</button>
+  <div id="fixCross"></div>
   <div id="opWrap">ゼンリンの濃さ <input type="range" id="navOp" min="0" max="100" value="100" oninput="setNavOp()" style="width:100px;vertical-align:middle"></div>
 </div>
 <div id="navPanel">
@@ -180,6 +189,17 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
   </div>
  </div>
 </div>
+<div id="fixBar">
+ <div id="fixMsg"></div>
+ <div class="row">
+  <button class="s big2" id="fixModeMap" onclick="setFixMode('map')">① 地図を動かす</button>
+  <button class="s big2" id="fixModeZen" onclick="setFixMode('zen')">② ゼンリンをずらす</button>
+ </div>
+ <div class="row" style="margin-top:6px;justify-content:space-between">
+  <div class="row"><button class="s" onclick="undoFix()">↩ 直しを1つ取り消す</button><button class="s" id="fixBack" style="display:none" onclick="fixGoBack()">◀ 配達アプリに戻る</button></div>
+  <div class="row"><button class="s" onclick="exitFix()">終わる</button><button class="s pri big2" onclick="confirmFix()">③ ここで確定</button></div>
+ </div>
+</div>
 <div id="confirmBar" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:1500;background:#fff8e1;border-top:3px solid #ffb300;padding:10px">
  <div style="font-weight:bold" id="cfTitle"></div>
  <div style="font-size:13px;color:#555">オレンジの印を指で動かして、ゼンリン地図の家の上に合わせてください。</div>
@@ -198,7 +218,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 
 <script>
 'use strict';
-const APP_VERSION = '試作9 (2026-12-04)';
+const APP_VERSION = '試作10 (2026-12-04)';
 const $ = s => document.querySelector(s);
 
 /* ------------------------------------------------------------
@@ -336,16 +356,28 @@ function rebuildWarps(force){
   if(!force && sig===warpSig) return; warpSig=sig; WARP={};
   const G={A:[],B:[]};
   for(const k in calib){ const m=mosaicInfo(k); if(!m) continue;
-    (calib[k]||[]).forEach((c,i)=>{ const [X,Y]=img2mos(m,c.x,c.y), [E,N]=ll2EN(c.lat,c.lon); G[m.g].push({x:X,y:Y,E,N,k,i}); }); }
-  for(const g in G){ const pts=G[g]; if(pts.length<3) continue;
+    (calib[k]||[]).forEach((c,i)=>{ const [X,Y]=img2mos(m,c.x,c.y), [E,N]=ll2EN(c.lat,c.lon); G[m.g].push({x:X,y:Y,E,N,k,i,fix:!!c.fix}); }); }
+  for(const g in G){ const all=G[g], pts=all.filter(p=>!p.fix), fixes=all.filter(p=>p.fix); if(pts.length<3) continue;
     const aff=lsqAffine(pts); if(!aff) continue;
     const res=pts.map(p=>{ const [E,N]=applyT(aff,p.x,p.y); return [p.E-E,p.N-N]; });
     const tps = pts.length>=4 ? fitTPS(pts.map(p=>[p.x,p.y]),res) : null;
     const dev={}; pts.forEach((p,j)=>{ (dev[p.k]=dev[p.k]||[])[p.i]=Math.hypot(res[j][0],res[j][1]); });
     WARP[g]={aff, tps, n:pts.length, dev, invA: (()=>{ const T=aff, d=T[0]*T[4]-T[1]*T[3]; return [T[4]/d,-T[1]/d,-T[3]/d,T[0]/d]; })()};
+    // 「ずれ直し」の点：その点から FIX_RADIUS_M 以内だけを動かす（それより遠い所はまったく変えない）
+    if(fixes.length){
+      const w=WARP[g], mpp=Math.sqrt(Math.abs(aff[0]*aff[4]-aff[1]*aff[3])), R=FIX_RADIUS_M/mpp;
+      const base=fixes.map(f=>{ let [E,N]=applyT(aff,f.x,f.y); if(tps){ const [a,b]=evalTPS(tps,f.x,f.y); E+=a; N+=b; } return [f.E-E,f.N-N]; });
+      const M=fixes.map(a=>fixes.map(b=>wendland(Math.hypot(a.x-b.x,a.y-b.y)/R)));
+      const c=solveLin(M,base);
+      if(c){ w.fix={P:fixes.map(f=>[f.x,f.y]), c, R}; fixes.forEach((f,j)=>{ (dev[f.k]=dev[f.k]||[])[f.i]=Math.hypot(base[j][0],base[j][1]); }); w.nfix=fixes.length; }
+    }
   }
 }
-function warpEN(g,X,Y){ const w=WARP[g]; let [E,N]=applyT(w.aff,X,Y); if(w.tps){ const [dE,dN]=evalTPS(w.tps,X,Y); E+=dE; N+=dN; } return [E,N]; }
+const FIX_RADIUS_M = 200;      // ずれ直し1点が効く範囲（m）
+function wendland(q){ return q>=1?0:Math.pow(1-q,4)*(4*q+1); }
+function warpEN(g,X,Y){ const w=WARP[g]; let [E,N]=applyT(w.aff,X,Y); if(w.tps){ const [dE,dN]=evalTPS(w.tps,X,Y); E+=dE; N+=dN; }
+  if(w.fix){ const f=w.fix; for(let i=0;i<f.P.length;i++){ const q=Math.hypot(X-f.P[i][0],Y-f.P[i][1])/f.R; if(q<1){ const v=wendland(q); E+=v*f.c[i][0]; N+=v*f.c[i][1]; } } }
+  return [E,N]; }
 function unwarp(g,E,N){ const w=WARP[g]; let [X,Y]=invT(w.aff,E,N);
   for(let it=0;it<5;it++){ const [e,n]=warpEN(g,X,Y), dE=E-e, dN=N-n; X+=w.invA[0]*dE+w.invA[1]*dN; Y+=w.invA[2]*dE+w.invA[3]*dN; if(Math.hypot(dE,dN)<0.01) break; }
   return [X,Y]; }
@@ -675,7 +707,7 @@ function openNav(){
     $('#navOp').value=lsGet('zg_navOp',100);
     tgLayer=L.layerGroup().addTo(nMap);
     nMap.on('dragstart',()=>{ follow=false; $('#followBtn').style.background='#fff'; });
-    nMap.on('contextmenu',e=>addTarget(e.latlng.lat,e.latlng.lng));
+    nMap.on('contextmenu',e=>{ if(!fix.on) addTarget(e.latlng.lat,e.latlng.lng); });
     const t=targets.find(t=>!t.done)||targets[0];
     if(t) nMap.setView([t.lat,t.lon],17);
     else { const k=sortedKeys()[0]; nMap.setView(k?imgLL(images[k],images[k].w/2,images[k].h/2):[35.395,132.755],16); }
@@ -892,10 +924,79 @@ function saveConfirm(){
   saveTargets(); cancelConfirm(); updatePanel();
 }
 
+/* ------------------------------------------------------------
+   ずれ直し：ゼンリンを半透明にして、指でずらして地理院地図に重ね、「確定」するだけ。
+   十字の下のゼンリンの点 ⇔ 十字の下の地理院の場所 が、位置合わせの点として1つ増える。
+   ゴムシート方式なので、直した場所の周りだけが動き、遠くのページはほとんど変わらない。
+------------------------------------------------------------ */
+const fix={on:false, mode:'map', dx:0, dy:0, drag:null, stack:lsGet('zg_fixStack',[]), prevOp:1, back:null};
+function fixMsg(t){ $('#fixMsg').innerHTML=t; }
+function enterFix(){
+  if(!sortedKeys().length) return alert('先に地図を取り込んでください。');
+  if(!nMap) openNav();
+  fix.on=true; follow=false; $('#followBtn').style.background='#fff';
+  fix.prevOp=nZen.opt.opacity; nZen.setOpacity(0.55); $('#navOp').value=55;
+  $('#fixCross').style.display='block'; $('#fixBar').style.display='block'; $('#navPanel').style.visibility='hidden';
+  nMap.on('zoomstart',fixResetOffset);
+  setFixMode('map');
+}
+function exitFix(){
+  fix.on=false; fixResetOffset(); setFixMode('map'); nMap.off('zoomstart',fixResetOffset);
+  nZen.setOpacity(fix.prevOp); $('#navOp').value=Math.round(fix.prevOp*100);
+  $('#fixCross').style.display='none'; $('#fixBar').style.display='none'; $('#navPanel').style.visibility='';
+}
+function setFixMode(m){
+  fix.mode=m; $('#fixModeMap').classList.toggle('modeOn',m==='map'); $('#fixModeZen').classList.toggle('modeOn',m==='zen');
+  if(!nMap) return;
+  if(m==='zen'){ nMap.dragging.disable(); fixMsg('<b>② 指でなぞって、ゼンリン（うすい方）だけを動かし</b>、十字のところで地理院地図の道路と重ねてください。重なったら「③ ここで確定」。');}
+  else { nMap.dragging.enable(); fixMsg('<b>① ずれている場所を、赤い十字の真ん中に持ってきてください</b>（交差点など目印になる所）。大きく拡大すると正確になります。');}
+}
+function fixApplyOffset(){ if(nZen&&nZen._c) nZen._c.style.transform=(fix.dx||fix.dy)?`translate(${fix.dx}px,${fix.dy}px)`:''; }
+function fixResetOffset(){ fix.dx=0; fix.dy=0; fixApplyOffset(); }
+function fixPt(e){ const t=e.touches?e.touches[0]:e; return {x:t.clientX,y:t.clientY}; }
+function fixDown(e){ if(!fix.on||fix.mode!=='zen') return; if(e.touches&&e.touches.length>1) return; const p=fixPt(e); fix.drag={x:p.x-fix.dx,y:p.y-fix.dy}; e.preventDefault(); e.stopPropagation(); }
+function fixMove(e){ if(!fix.drag) return; const p=fixPt(e); fix.dx=p.x-fix.drag.x; fix.dy=p.y-fix.drag.y; fixApplyOffset(); e.preventDefault(); e.stopPropagation(); }
+function fixUp(){ fix.drag=null; }
+(function(){ const el=document.getElementById('nMap');
+  ['mousedown','touchstart'].forEach(ev=>el.addEventListener(ev,fixDown,{capture:true,passive:false}));
+  ['mousemove','touchmove'].forEach(ev=>window.addEventListener(ev,fixMove,{capture:true,passive:false}));
+  ['mouseup','touchend','touchcancel'].forEach(ev=>window.addEventListener(ev,fixUp,{capture:true})); })();
+function confirmFix(){
+  if(Math.hypot(fix.dx,fix.dy)<1) return alert('まだゼンリンをずらしていません。「② ゼンリンをずらす」を押してから、指でなぞって重ねてください。');
+  const sz=nMap.getSize(), c=L.point(sz.x/2,sz.y/2);
+  const llDst=nMap.containerPointToLatLng(c), llSrc=nMap.containerPointToLatLng(c.subtract(L.point(fix.dx,fix.dy)));
+  const hit=llToImage(llSrc.lat,llSrc.lng);
+  if(!hit) return alert('十字の下にゼンリン地図がありません。');
+  const moved=distM({lat:llSrc.lat,lon:llSrc.lng},{lat:llDst.lat,lon:llDst.lng});
+  const cp={x:+hit.x.toFixed(1),y:+hit.y.toFixed(1),lat:+llDst.lat.toFixed(7),lon:+llDst.lng.toFixed(7),fix:Date.now()};
+  calib[hit.key]=(calib[hit.key]||[]).concat([cp]); saveCalib();
+  fix.stack.push({key:hit.key,t:cp.fix}); lsSet('zg_fixStack',fix.stack.slice(-50));
+  fixResetOffset(); recomputeAll(); nZen.redraw(); drawTargets(); refreshHome();
+  fixMsg(`✅ <b>${pageLabel(hit.key)}を ${moved.toFixed(1)}m 直しました。</b> 他にもずれている所があれば、①から続けてください。`);
+  setTimeout(()=>{ if(fix.on) setFixMode('map'); },3500);
+}
+function undoFix(){
+  const last=fix.stack.pop(); if(!last) return alert('取り消せる直しはありません。');
+  const arr=calib[last.key]||[]; const i=arr.findIndex(c=>c.fix===last.t);
+  if(i>=0){ arr.splice(i,1); saveCalib(); recomputeAll(); nZen.redraw(); }
+  lsSet('zg_fixStack',fix.stack); fixMsg('↩ 直前の直し（'+pageLabel(last.key)+'）を取り消しました。');
+}
+function fixGoBack(){ if(fix.back) location.href=fix.back; }
+/* 配達アプリなどから「?fix=1&lat=..&lon=..&z=..&back=..」で開かれたら、その場所でずれ直しを始める */
+function startFixFromURL(){
+  const q=new URLSearchParams(location.search); if(q.get('fix')!=='1') return;
+  const lat=+q.get('lat'), lon=+q.get('lon'), z=+q.get('z')||18;
+  try{ const b=q.get('back'); if(b && new URL(b,location.href).origin===location.origin){ fix.back=b; $('#fixBack').style.display=''; } }catch(e){}
+  openNav(); stopNav(); follow=false;
+  if(isFinite(lat)&&isFinite(lon)&&lat) setTimeout(()=>nMap.setView([lat,lon],Math.max(17,Math.min(21,z))),80);
+  setTimeout(enterFix,150);
+}
+
 /* ------------------------------------------------------------ */
 (async()=>{
   try{ await openDB(); await loadImagesFromDB(); }catch(e){ $('#status').textContent='保存領域が使えません：'+e.message; }
   refreshHome();
+  startFixFromURL();
 })();
 </script>
 </body>
