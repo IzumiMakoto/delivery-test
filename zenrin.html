@@ -164,18 +164,19 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
   <div style="font-size:17px;font-weight:bold;margin-bottom:8px">📍 住所で配達先を追加</div>
   <div>名前（例：12 山田様）<br><input type="text" id="adName" style="width:100%"></div>
   <div style="margin-top:6px">住所（「島根県出雲市」は省略できます）<br><input type="text" id="adAddr" style="width:100%" placeholder="例：西林木町378"></div>
-  <button class="s pri" style="margin-top:8px;font-size:16px;width:100%" onclick="googleSearch()">① グーグルで検索（新しいタブで開きます）</button>
-  <div style="margin-top:10px">② グーグルマップに出た場所の座標をここに貼り付け</div>
-  <div class="row"><input type="text" id="adCoord" style="flex:1" placeholder="グーグルマップのアドレス、または 35.40, 132.77" oninput="parseCoordBox()">
-   <button class="s" onclick="pasteCoord()">貼り付け</button></div>
-  <div id="adMsg" style="margin-top:4px;font-weight:bold"></div>
-  <div style="font-size:12px;color:#666;margin-top:6px">
-   パソコン：検索結果が出たら、上のアドレス欄（https://www.google.com/maps/place/…）をコピーして戻る。<br>
-   スマホ：赤いピンのあたりを長押し → 出てきた「35.4…, 132.7…」の数字をタップしてコピーして戻る。<br>
-   戻ってくると自動で貼り付けを試みます。</div>
+  <button class="s pri" style="margin-top:10px;font-size:18px;width:100%;padding:12px" id="adGo" onclick="autoSearch()">🔍 検索して地図に出す</button>
+  <div id="adMsg" style="margin-top:6px;font-weight:bold"></div>
+  <details id="adMore" style="margin-top:8px">
+   <summary style="color:#2f6db3">見つからないとき（グーグルで探す）</summary>
+   <button class="s" style="margin-top:6px;width:100%" onclick="googleSearch()">グーグルマップで検索（新しいタブ）</button>
+   <div style="margin-top:6px">出た場所の座標を貼り付け</div>
+   <div class="row"><input type="text" id="adCoord" style="flex:1" placeholder="グーグルマップのアドレス、または 35.40, 132.77" oninput="parseCoordBox()">
+    <button class="s" onclick="pasteCoord()">貼り付け</button></div>
+   <div style="font-size:12px;color:#666;margin-top:4px">パソコン：アドレス欄をコピー。スマホ：ピンを長押しして出る数字をタップでコピー。</div>
+  </details>
   <div class="row" style="margin-top:10px;justify-content:flex-end">
    <button class="s" onclick="closeAddr()">やめる</button>
-   <button class="s pri" id="adNext" onclick="addrNext()" disabled>③ ゼンリン地図で位置を確かめる</button>
+   <button class="s pri" id="adNext" onclick="addrNext()" disabled style="display:none">地図で位置を確かめる</button>
   </div>
  </div>
 </div>
@@ -190,7 +191,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 
 <script>
 'use strict';
-const APP_VERSION = '試作5 (2026-12-04)';
+const APP_VERSION = '試作7 (2026-12-04)';
 const $ = s => document.querySelector(s);
 
 /* ------------------------------------------------------------
@@ -311,10 +312,14 @@ const lsGet = (k,d) => { try{ const v=localStorage.getItem(k); return v?JSON.par
 const lsSet = (k,v) => { try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){ alert('保存できませんでした：'+e.message); } };
 
 let images = {};          // key → {key,page,side,w,h,blob,url,T}
-let calib = lsGet('zg_calib',{});      // key → [{x,y,lat,lon}]
+/* パソコンで行った位置合わせを組み込んだもの（地図そのものではなく「交差点の点の一覧」だけ）。
+   この端末で位置合わせをしたページは、端末の方を優先する */
+const EMBED_CALIB_DATE = '2026-12-04';
+const EMBED_CALIB = {"031_R":[{"x":2879.7,"y":1766,"lat":35.3981897,"lon":132.750198},{"x":410.3,"y":3707.4,"lat":35.3938415,"lon":132.7432692},{"x":2232.3,"y":2869.4,"lat":35.3957233,"lon":132.7483472}],"032_L":[{"x":1708,"y":3723.6,"lat":35.4026834,"lon":132.7550876}],"032_R":[{"x":2399.2,"y":3628.9,"lat":35.4029186,"lon":132.7654181}],"033_R":[{"x":2446,"y":3053,"lat":35.4086293,"lon":132.7820804}],"034_R":[{"x":2333.2,"y":3897,"lat":35.4111473,"lon":132.7909702}],"035_L":[{"x":2466.4,"y":2711,"lat":35.4079811,"lon":132.7868994}],"035_R":[{"x":1611.4,"y":2836.3,"lat":35.4078249,"lon":132.7898805}],"036_L":[{"x":1790.3,"y":2901.9,"lat":35.4033497,"lon":132.7693994}],"036_R":[{"x":1367.5,"y":2991.1,"lat":35.4032244,"lon":132.7729821}],"037_L":[{"x":1965.8,"y":2319.3,"lat":35.4039913,"lon":132.7778987}],"037_R":[{"x":1184,"y":1572,"lat":35.4047858,"lon":132.7809896}],"038_L":[{"x":1601.9,"y":2645.5,"lat":35.403558,"lon":132.785647}],"039_L":[{"x":1487.5,"y":2654.7,"lat":35.3961747,"lon":132.7544788}],"039_R":[{"x":2153.1,"y":2526.5,"lat":35.3964033,"lon":132.7646899}],"040_L":[{"x":1053.6,"y":2745,"lat":35.3990314,"lon":132.7683806}],"040_R":[{"x":1576.8,"y":3404,"lat":35.3982443,"lon":132.7732301}],"041_L":[{"x":2776.2,"y":3340.5,"lat":35.3983099,"lon":132.7789754}],"041_R":[{"x":1375.9,"y":1795.7,"lat":35.4000475,"lon":132.7811823}],"042_L":[{"x":486.9,"y":343.1,"lat":35.4016924,"lon":132.7840716}],"044_L":[{"x":2437,"y":1895,"lat":35.3954821,"lon":132.7702131}],"044_R":[{"x":2383.1,"y":2015.6,"lat":35.3953043,"lon":132.7743439}],"057_L":[{"x":2703.7,"y":2019.3,"lat":35.3909545,"lon":132.7375594}],"057_R":[{"x":1386,"y":2127.5,"lat":35.3908714,"lon":132.7398929}],"058_L":[{"x":1868,"y":2177,"lat":35.3907448,"lon":132.7446733}],"058_R":[{"x":2356.4,"y":2226.2,"lat":35.3906659,"lon":132.7494979}],"059_L":[{"x":1946.7,"y":2373.4,"lat":35.3904495,"lon":132.753026}],"059_R":[{"x":1739,"y":3129.8,"lat":35.3896161,"lon":132.7569065}],"060_L":[{"x":1532.5,"y":2161.1,"lat":35.3907232,"lon":132.7606921}],"063_L":[{"x":2576,"y":2023,"lat":35.3864464,"lon":132.7373543}],"063_R":[{"x":2536.5,"y":2434.5,"lat":35.3859787,"lon":132.7414451}],"064_L":[{"x":2374.7,"y":2406.6,"lat":35.3859837,"lon":132.7453059}],"064_R":[{"x":1837.9,"y":2885,"lat":35.3854537,"lon":132.7487491}],"065_L":[{"x":1407.4,"y":3759.1,"lat":35.3844143,"lon":132.7522031}],"031_L":[{"x":2636,"y":2634,"lat":35.3962874,"lon":132.741175},{"x":1569.5,"y":3771.8,"lat":35.3937074,"lon":132.7381817}]};
+let calib = Object.assign(JSON.parse(JSON.stringify(EMBED_CALIB)), lsGet('zg_calib',{}));      // key → [{x,y,lat,lon}]
 let targets = lsGet('zg_targets',[]);  // [{id,name,lat,lon,done}]
 let curIdx = lsGet('zg_cur',0);
-const saveCalib = () => lsSet('zg_calib',calib);
+const saveCalib = () => { const own={}; for(const k in calib) if(JSON.stringify(calib[k])!==JSON.stringify(EMBED_CALIB[k])) own[k]=calib[k]; lsSet('zg_calib',own); };
 const saveTargets = () => { lsSet('zg_targets',targets); lsSet('zg_cur',curIdx); };
 
 async function loadImagesFromDB(){
@@ -706,7 +711,7 @@ function exportCsv(){ const lines=['番号,名前,緯度,経度,完了'].concat(
 ------------------------------------------------------------ */
 let adLL=null, cfMk=null, addrOpen=false;
 function openAddr(){ adLL=null; $('#adName').value=(targets.length+1)+' '; $('#adAddr').value=''; $('#adCoord').value='';
-  $('#adMsg').textContent=''; $('#adNext').disabled=true; $('#addrDlg').style.display='flex'; addrOpen=true; setTimeout(()=>$('#adAddr').focus(),50); }
+  $('#adMsg').textContent=''; $('#adNext').disabled=true; $('#adNext').style.display='none'; $('#adMore').open=false; $('#addrDlg').style.display='flex'; addrOpen=true; setTimeout(()=>$('#adAddr').focus(),50); }
 function closeAddr(){ $('#addrDlg').style.display='none'; addrOpen=false; }
 function googleSearch(){
   let a=$('#adAddr').value.trim(); if(!a) return alert('住所を入れてください。');
@@ -723,10 +728,31 @@ function coordsFromText(t){
   const lat=+m[1], lon=+m[2]; if(lat<20||lat>46||lon<122||lon>154) return null;
   return {lat,lon,center:/@/.test(m[0])};
 }
+/* 住所 → 座標を自動で調べる（国土地理院の住所検索。無料・登録不要） */
+async function autoSearch(){
+  let a=$('#adAddr').value.trim(); if(!a) return alert('住所を入れてください。');
+  if(!/島根県/.test(a)) a=(/出雲市/.test(a)?'島根県':'島根県出雲市')+a;
+  const btn=$('#adGo'); btn.disabled=true; btn.textContent='検索中…'; $('#adMsg').textContent='';
+  try{
+    const r=await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q='+encodeURIComponent(a));
+    const j=await r.json(); const f=j&&j[0];
+    if(!f) throw new Error('見つかりませんでした');
+    const [lon,lat]=f.geometry.coordinates, title=f.properties.title||'';
+    const exact=/[0-9０-９]/.test(title.replace(/^.*?(市|町|村)/,''));   // 番地まで分かったか
+    adLL={lat,lon,center:false,src:exact?'番地':'町'};
+    if(exact){ addrNext(); return; }
+    $('#adMsg').innerHTML=`<span class="warn">「${esc(title)}」の中心までしか分かりませんでした（数百mずれることがあります）。</span><br>
+      <button class="s pri" style="margin-top:6px" onclick="addrNext()">このまま地図に出して自分で合わせる</button>`;
+    $('#adMore').open=true;
+  }catch(e){
+    adLL=null; $('#adMsg').innerHTML='<span style="color:#c00">'+esc(e.message.includes('fetch')?'通信できませんでした（電波を確認してください）':e.message)+'</span>';
+    $('#adMore').open=true;
+  }finally{ btn.disabled=false; btn.textContent='🔍 検索して地図に出す'; }
+}
 function parseCoordBox(){
   const c=coordsFromText($('#adCoord').value);
   if(!c){ adLL=null; $('#adNext').disabled=true; $('#adMsg').innerHTML=$('#adCoord').value?'<span style="color:#c00">座標が見つかりません</span>':''; return; }
-  adLL=c; $('#adNext').disabled=false;
+  adLL=c; $('#adNext').disabled=false; $('#adNext').style.display='';
   const hit=llToImage(c.lat,c.lon);
   $('#adMsg').innerHTML=`<span style="color:#18803a">座標OK：${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}</span>`
     +(c.center?'<br><span class="warn">※地図の中心の座標です。ピンの場所を選んでからコピーするとより正確です。</span>':'')
@@ -738,6 +764,7 @@ async function pasteCoord(silent){
   catch(e){ if(!silent) alert('自動で貼り付けできませんでした。入力欄を長押し（Ctrl+V）で貼り付けてください。'); }
   return false;
 }
+document.getElementById('adAddr').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); autoSearch(); } });
 window.addEventListener('focus',()=>{ if(addrOpen && !adLL) pasteCoord(true); });
 function addrNext(){
   if(!adLL) return; const name=$('#adName').value.trim()||('地点'+(targets.length+1));
@@ -749,7 +776,7 @@ function addrNext(){
   cfMk.bindTooltip(name,{permanent:true,direction:'right',offset:[16,0],className:'tgLbl'});
   cfMk._zgName=name; cfMk._zgG={lat:adLL.lat,lon:adLL.lon};
   nMap.setView([adLL.lat,adLL.lon],18);
-  $('#cfTitle').textContent='「'+name+'」の位置を確かめてください'; $('#confirmBar').style.display='block';
+  $('#cfTitle').textContent='「'+name+'」'+(adLL.src==='町'?'（町の中心です。大きく動かしてください）':adLL.src==='番地'?'（番地で見つけました）':'')+' の位置を確かめてください'; $('#confirmBar').style.display='block';
 }
 function cancelConfirm(){ if(cfMk){cfMk.remove();cfMk=null;} $('#confirmBar').style.display='none'; }
 function saveConfirm(){
