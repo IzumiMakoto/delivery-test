@@ -198,7 +198,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 
 <script>
 'use strict';
-const APP_VERSION = '試作8 (2026-12-04)';
+const APP_VERSION = '試作8.1 (2026-12-04)';
 const $ = s => document.querySelector(s);
 
 /* ------------------------------------------------------------
@@ -789,8 +789,12 @@ function toggleGoogle(on){
   if(on){ let a=($('#adAddr').value||'').trim(); if(!a) return alert('住所がありません。');
     if(!/島根県/.test(a)) a=(/出雲市/.test(a)?'島根県':'島根県出雲市')+a;
     const src='https://maps.google.com/maps?q='+encodeURIComponent(a)+'&z=18&output=embed';
-    if($('#gFrame').src!==src) $('#gFrame').src=src; p.style.display='block'; $('#gBtn').textContent='🗺 グーグルを閉じる'; }
-  else { p.style.display='none'; $('#gBtn').textContent='🗺 グーグルで見る'; }
+    if($('#gFrame').src!==src) $('#gFrame').src=src; p.style.display='block'; $('#gBtn').textContent='🗺 グーグルを閉じる';
+    // 上半分がグーグルで隠れるので、オレンジの印が見える下半分の真ん中に来るよう地図をずらす
+    if(cfMk&&nMap){ const h=p.getBoundingClientRect().height, r=$('#nMap').getBoundingClientRect(); const pt=nMap.latLngToContainerPoint(cfMk.getLatLng());
+      const wantY=Math.max(h-r.top,0)+(r.bottom-Math.max(h,r.top))/2 - 40; nMap.panBy([0, pt.y-wantY],{animate:false}); } }
+  else { const was=p.style.display!=='none'; p.style.display='none'; $('#gBtn').textContent='🗺 グーグルで見る';
+    if(was&&cfMk&&nMap) nMap.panTo(cfMk.getLatLng(),{animate:false}); }
 }
 function cancelConfirm(){ if(cfMk){cfMk.remove();cfMk=null;} $('#confirmBar').style.display='none'; toggleGoogle(false); }
 function saveConfirm(){
