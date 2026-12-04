@@ -198,8 +198,18 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
  </div>
  <div class="row" style="margin-top:6px;font-size:13px">引っぱりが効く範囲 <input type="range" id="fixR" min="40" max="400" step="10" value="150" oninput="fixRChange()" style="width:130px;vertical-align:middle"> <b id="fixRv">150m</b></div>
  <div class="row" style="margin-top:6px;justify-content:space-between">
-  <div class="row"><button class="s" onclick="undoFix()">↩ 1つ取り消す</button><button class="s" id="fixBack" onclick="fixGoBack()">◀ 配達アプリに戻る</button></div>
+  <div class="row"><button class="s" onclick="undoFix()">↩ 1つ取り消す</button><button class="s" onclick="openRestore()">⟲ 元に戻す…</button><button class="s" id="fixBack" onclick="fixGoBack()">◀ 配達アプリに戻る</button></div>
   <div class="row"><button class="s" onclick="exitFix()">終わる</button><button class="s pri big2" onclick="confirmFix()">③ 確定</button></div>
+ </div>
+</div>
+<div id="restoreDlg" style="display:none;position:fixed;inset:0;z-index:2100;background:#0007;align-items:center;justify-content:center">
+ <div style="background:#fff;border-radius:14px;padding:14px;width:min(520px,94vw);max-height:88vh;overflow:auto;font-size:14px;line-height:1.6">
+  <div style="font-size:17px;font-weight:bold;margin-bottom:8px">⟲ 地図の形を元に戻す</div>
+  <button class="s" style="width:100%;margin-bottom:6px;text-align:left" onclick="restoreArea()">この辺り（赤い十字から <b id="rsAreaM">300</b>m 以内）の直しを消して、元の形に戻す</button>
+  <button class="s red" style="width:100%;margin-bottom:10px;text-align:left" onclick="restoreAll()">すべての直しを消して、最初の形（直す前）に戻す</button>
+  <div style="font-weight:bold">履歴から選んで戻す（その直しをする前の形に戻ります）</div>
+  <div id="rsList" style="margin-top:4px"></div>
+  <div style="text-align:right;margin-top:10px"><button class="s" onclick="closeRestore()">閉じる</button></div>
  </div>
 </div>
 <div id="confirmBar" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:1500;background:#fff8e1;border-top:3px solid #ffb300;padding:10px">
@@ -220,7 +230,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 
 <script>
 'use strict';
-const APP_VERSION = '試作11 (2026-12-05)';
+const APP_VERSION = '試作12 (2026-12-05)';
 const $ = s => document.querySelector(s);
 
 /* ------------------------------------------------------------
@@ -1004,6 +1014,9 @@ function findNearFix(ll){ let best=null, bd=4;
 function confirmFix(){
   if(!fix.prov) return alert('まだ引っぱっていません。「② ゼンリンを引っぱる」を押してから、十字の所をなぞってください。');
   const p=fix.prov, d=distM({lat:p.startLL.lat,lon:p.startLL.lng},{lat:p.obj.lat,lon:p.obj.lon});
+  { const cur=p.obj, keep={lat:cur.lat,lon:cur.lon}; // 引っぱる前の形を履歴に残す
+    if(p.old){ Object.assign(cur,{lat:p.old.lat,lon:p.old.lon}); fixSnapshot(pageLabel(p.key)+'を'+d.toFixed(1)+'m引っぱる'); Object.assign(cur,keep); }
+    else { const a=calib[p.key], i=a.indexOf(cur); a.splice(i,1); fixSnapshot(pageLabel(p.key)+'を'+d.toFixed(1)+'m引っぱる'); a.splice(i,0,cur); } }
   if(!p.old){ fix.stack.push({key:p.key,t:p.obj.fix}); lsSet('zg_fixStack',fix.stack.slice(-100)); }
   fix.prov=null; saveCalib(); fixLive(); refreshHome();
   fixMsg(`✅ <b>${pageLabel(p.key)}を ${d.toFixed(1)}m 引っぱって直しました。</b> 続けて①から別の所を直せます。`);
@@ -1013,10 +1026,11 @@ function addAnchor(){
   if(!fix.on) return; if(fix.prov) return alert('先に今の引っぱりを「③ 確定」するか、「↩ 1つ取り消す」で取り消してください。');
   const llC=nMap.containerPointToLatLng(fixCenter());
   const near=findNearFix(llC);
-  if(near){ near.c.anchor=true; near.c.r=fixR(); saveCalib(); fixLive(); fixMsg('📌 この点を、今の位置で固定しました。'); return; }
+  if(near){ fixSnapshot('固定する'); near.c.anchor=true; near.c.r=fixR(); saveCalib(); fixLive(); fixMsg('📌 この点を、今の位置で固定しました。'); return; }
   const hit=llToImage(llC.lat,llC.lng);
   if(!hit) return alert('十字の下にゼンリン地図がありません。');
   const obj={x:+hit.x.toFixed(1),y:+hit.y.toFixed(1),lat:+llC.lat.toFixed(7),lon:+llC.lng.toFixed(7),fix:Date.now(),r:fixR(),anchor:true};
+  fixSnapshot(pageLabel(hit.key)+'を固定する');
   calib[hit.key]=(calib[hit.key]||[]).concat([obj]); fix.stack.push({key:hit.key,t:obj.fix}); lsSet('zg_fixStack',fix.stack.slice(-100));
   saveCalib(); fixLive(); fixMsg('📌 ここを固定しました。この点は、近くを引っぱっても動きません。');
 }
@@ -1024,7 +1038,7 @@ function undoFix(){
   if(fix.prov){ cancelProv(); fixMsg('↩ 引っぱりを取り消しました。'); return; }
   const last=fix.stack.pop(); if(!last) return alert('取り消せる直しはありません。');
   const arr=calib[last.key]||[]; const i=arr.findIndex(c=>c.fix===last.t);
-  if(i>=0){ arr.splice(i,1); saveCalib(); fixLive(); }
+  if(i>=0){ fixSnapshot('1つ取り消す'); arr.splice(i,1); saveCalib(); fixLive(); }
   lsSet('zg_fixStack',fix.stack); fixMsg('↩ 直前の直し（'+pageLabel(last.key)+'）を取り消しました。');
 }
 function drawFixPins(){
@@ -1034,9 +1048,42 @@ function drawFixPins(){
     if(isProv) L.circle([c.lat,c.lon],{radius:c.r||FIX_RADIUS_M,color:col,weight:1,dashArray:'6 6',fill:false,interactive:false}).addTo(fix.pins);
     const m=L.circleMarker([c.lat,c.lon],{radius:isProv?9:7,color:'#fff',weight:2,fillColor:col,fillOpacity:1}).addTo(fix.pins);
     if(!isProv) m.on('click',()=>{ if(!confirm((c.anchor?'固定':'引っぱり')+'の点を消しますか？（その周りは元の形に戻ります）')) return;
-      const a=calib[k], i=a.indexOf(c); if(i>=0){ a.splice(i,1); saveCalib(); fixLive(); } });
+      fixSnapshot((c.anchor?'固定':'引っぱり')+'の点を消す'); const a=calib[k], i=a.indexOf(c); if(i>=0){ a.splice(i,1); saveCalib(); fixLive(); } });
   });
 }
+/* ---- 直しの履歴：直すたびに「直す前の形」を保存しておき、いつでもその形に戻せる ---- */
+function collectFixes(){ const out={}; for(const k in calib){ const f=(calib[k]||[]).filter(c=>c.fix); if(f.length) out[k]=JSON.parse(JSON.stringify(f)); } return out; }
+function countFixes(m){ return Object.values(m).reduce((a,v)=>a+v.length,0); }
+function fixSnapshot(label){ const h=lsGet('zg_fixHist',[]); h.push({t:Date.now(),label,fixes:collectFixes()}); lsSet('zg_fixHist',h.slice(-40)); }
+function applyFixes(m){
+  for(const k in calib){ const keep=(calib[k]||[]).filter(c=>!c.fix); if(keep.length) calib[k]=keep; else delete calib[k]; }
+  for(const k in EMBED_CALIB) if(!calib[k]) calib[k]=JSON.parse(JSON.stringify(EMBED_CALIB[k]));
+  for(const k in m) calib[k]=(calib[k]||[]).concat(JSON.parse(JSON.stringify(m[k])));
+  fix.stack=[]; lsSet('zg_fixStack',[]); saveCalib(); fixLive(); refreshHome();
+}
+function openRestore(){
+  if(fix.prov){ cancelProv(); }
+  $('#rsAreaM').textContent=Math.max(300,fixR()*2);
+  const h=lsGet('zg_fixHist',[]); const fmt=t=>{ const d=new Date(t); return (d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); };
+  $('#rsList').innerHTML = h.length ? h.map((e,i)=>({e,i})).reverse().map(({e,i})=>
+    `<div class="pt" style="padding:6px"><div class="n">${fmt(e.t)}　${esc(e.label)}<br><small style="color:#777">この前の形：直し ${countFixes(e.fixes)} 点</small></div><button class="s" onclick="restoreHist(${i})">この前に戻す</button></div>`).join('')
+    : '<div style="color:#777">まだ履歴がありません。</div>';
+  $('#restoreDlg').style.display='flex';
+}
+function closeRestore(){ $('#restoreDlg').style.display='none'; }
+function restoreHist(i){ const h=lsGet('zg_fixHist',[]); const e=h[i]; if(!e) return;
+  if(!confirm('「'+e.label+'」をする前の形に戻しますか？')) return;
+  fixSnapshot('履歴から戻す'); applyFixes(e.fixes); closeRestore(); fixMsg('⟲ 「'+esc(e.label)+'」の前の形に戻しました。'); }
+function restoreAll(){ const n=countFixes(collectFixes()); if(!n) return alert('直しはありません。今が最初の形です。');
+  if(!confirm('すべての直し（'+n+'点）を消して、最初の形に戻しますか？\n（あとで「履歴から選んで戻す」で、今の形に戻すこともできます）')) return;
+  fixSnapshot('すべての直しを消す'); applyFixes({}); closeRestore(); fixMsg('⟲ すべての直しを消して、最初の形に戻しました。'); }
+function restoreArea(){
+  const llC=nMap.containerPointToLatLng(fixCenter()), R=Math.max(300,fixR()*2), m=collectFixes(); let n=0;
+  for(const k in m){ m[k]=m[k].filter(c=>{ const far=distM({lat:c.lat,lon:c.lon},{lat:llC.lat,lon:llC.lng})>R; if(!far) n++; return far; }); if(!m[k].length) delete m[k]; }
+  if(!n) return alert('この辺りに直しはありません。');
+  if(!confirm('この辺りの直し（'+n+'点）を消して、元の形に戻しますか？')) return;
+  fixSnapshot('この辺りの直しを消す'); applyFixes(m); closeRestore(); fixMsg('⟲ この辺りの直し（'+n+'点）を消して、元の形に戻しました。'); }
+
 function fixGoBack(){ const b=fix.back||lsGet('zg_backURL',null); if(b) location.href=b; else alert('戻り先の配達アプリが分かりません。配達アプリを開き直してください。'); }
 function startFixFromURL(){
   const q=new URLSearchParams(location.search); if(q.get('fix')!=='1') return;
