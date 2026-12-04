@@ -90,6 +90,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
       <button class="s" onclick="exportPack()">地図パックを書き出す</button>
     </div>
     <div class="row" style="margin-top:8px">
+      <button class="s pri" onclick="exportMaster()">📤 スマホへ届ける用に書き出す（zenrin_calib.json）</button>
       <button class="s" onclick="exportCalib()">位置合わせだけ書き出す（.json）</button>
       <button class="s" onclick="$('#fCalib').click()">位置合わせを読み込む</button>
     </div>
@@ -199,7 +200,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
  <div class="row" style="margin-top:6px;font-size:13px">引っぱりが効く範囲 <input type="range" id="fixR" min="40" max="400" step="10" value="150" oninput="fixRChange()" style="width:130px;vertical-align:middle"> <b id="fixRv">150m</b></div>
  <div class="row" style="margin-top:6px;justify-content:space-between">
   <div class="row"><button class="s" onclick="undoFix()">↩ 1つ取り消す</button><button class="s" onclick="openRestore()">⟲ 元に戻す…</button><button class="s" id="fixBack" onclick="fixGoBack()">◀ 配達アプリに戻る</button></div>
-  <div class="row"><button class="s" onclick="exitFix()">終わる</button><button class="s pri big2" onclick="confirmFix()">③ 確定</button></div>
+  <div class="row"><button class="s" onclick="exportMaster()" title="パソコンで直したものをスマホへ届ける">📤 書き出す</button><button class="s" onclick="exitFix()">終わる</button><button class="s pri big2" onclick="confirmFix()">③ 確定</button></div>
  </div>
 </div>
 <div id="restoreDlg" style="display:none;position:fixed;inset:0;z-index:2100;background:#0007;align-items:center;justify-content:center">
@@ -230,7 +231,7 @@ table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:
 
 <script>
 'use strict';
-const APP_VERSION = '試作12 (2026-12-05)';
+const APP_VERSION = '試作13 (2026-12-05)';
 const $ = s => document.querySelector(s);
 
 /* ------------------------------------------------------------
@@ -436,10 +437,13 @@ let images = {};          // key → {key,page,side,w,h,blob,url,T}
    この端末で位置合わせをしたページは、端末の方を優先する */
 const EMBED_CALIB_DATE = '2026-12-04';
 const EMBED_CALIB = {"031_R":[{"x":2879.7,"y":1766,"lat":35.3981897,"lon":132.750198},{"x":410.3,"y":3707.4,"lat":35.3938415,"lon":132.7432692},{"x":2232.3,"y":2869.4,"lat":35.3957233,"lon":132.7483472}],"032_L":[{"x":1708,"y":3723.6,"lat":35.4026834,"lon":132.7550876}],"032_R":[{"x":2399.2,"y":3628.9,"lat":35.4029186,"lon":132.7654181}],"033_R":[{"x":2446,"y":3053,"lat":35.4086293,"lon":132.7820804}],"034_R":[{"x":2333.2,"y":3897,"lat":35.4111473,"lon":132.7909702}],"035_L":[{"x":2466.4,"y":2711,"lat":35.4079811,"lon":132.7868994}],"035_R":[{"x":1611.4,"y":2836.3,"lat":35.4078249,"lon":132.7898805}],"036_L":[{"x":1790.3,"y":2901.9,"lat":35.4033497,"lon":132.7693994}],"036_R":[{"x":1367.5,"y":2991.1,"lat":35.4032244,"lon":132.7729821}],"037_L":[{"x":1965.8,"y":2319.3,"lat":35.4039913,"lon":132.7778987}],"037_R":[{"x":1184,"y":1572,"lat":35.4047858,"lon":132.7809896}],"038_L":[{"x":1601.9,"y":2645.5,"lat":35.403558,"lon":132.785647}],"039_L":[{"x":1487.5,"y":2654.7,"lat":35.3961747,"lon":132.7544788}],"039_R":[{"x":2153.1,"y":2526.5,"lat":35.3964033,"lon":132.7646899}],"040_L":[{"x":1053.6,"y":2745,"lat":35.3990314,"lon":132.7683806}],"040_R":[{"x":1576.8,"y":3404,"lat":35.3982443,"lon":132.7732301}],"041_L":[{"x":2776.2,"y":3340.5,"lat":35.3983099,"lon":132.7789754}],"041_R":[{"x":1375.9,"y":1795.7,"lat":35.4000475,"lon":132.7811823}],"042_L":[{"x":486.9,"y":343.1,"lat":35.4016924,"lon":132.7840716}],"044_L":[{"x":2437,"y":1895,"lat":35.3954821,"lon":132.7702131}],"044_R":[{"x":2383.1,"y":2015.6,"lat":35.3953043,"lon":132.7743439}],"057_L":[{"x":2703.7,"y":2019.3,"lat":35.3909545,"lon":132.7375594}],"057_R":[{"x":1386,"y":2127.5,"lat":35.3908714,"lon":132.7398929}],"058_L":[{"x":1868,"y":2177,"lat":35.3907448,"lon":132.7446733}],"058_R":[{"x":2356.4,"y":2226.2,"lat":35.3906659,"lon":132.7494979}],"059_L":[{"x":1946.7,"y":2373.4,"lat":35.3904495,"lon":132.753026}],"059_R":[{"x":1739,"y":3129.8,"lat":35.3896161,"lon":132.7569065}],"060_L":[{"x":1532.5,"y":2161.1,"lat":35.3907232,"lon":132.7606921}],"063_L":[{"x":2576,"y":2023,"lat":35.3864464,"lon":132.7373543}],"063_R":[{"x":2536.5,"y":2434.5,"lat":35.3859787,"lon":132.7414451}],"064_L":[{"x":2374.7,"y":2406.6,"lat":35.3859837,"lon":132.7453059}],"064_R":[{"x":1837.9,"y":2885,"lat":35.3854537,"lon":132.7487491}],"065_L":[{"x":1407.4,"y":3759.1,"lat":35.3844143,"lon":132.7522031}],"031_L":[{"x":2636,"y":2634,"lat":35.3962874,"lon":132.741175},{"x":1569.5,"y":3771.8,"lat":35.3937074,"lon":132.7381817}]};
-let calib = Object.assign(JSON.parse(JSON.stringify(EMBED_CALIB)), lsGet('zg_calib',{}));      // key → [{x,y,lat,lon}]
+/* 土台の位置合わせ：パソコンで直して GitHub に置いた「zenrin_calib.json」があれば、それを使う
+   （前回読み込んだものを端末に控えておくので、電波がない所でも使える）。無ければ上の組み込み分 */
+let BASE_CALIB = (()=>{ const m=lsGet('zg_master',null); return (m&&m.calib)? m.calib : EMBED_CALIB; })();
+let calib = Object.assign(JSON.parse(JSON.stringify(BASE_CALIB)), lsGet('zg_calib',{}));      // key → [{x,y,lat,lon}]
 let targets = lsGet('zg_targets',[]);  // [{id,name,lat,lon,done}]
 let curIdx = lsGet('zg_cur',0);
-const saveCalib = () => { const own={}; for(const k in calib) if(JSON.stringify(calib[k])!==JSON.stringify(EMBED_CALIB[k])) own[k]=calib[k]; lsSet('zg_calib',own); };
+const saveCalib = () => { const own={}; for(const k in calib) if(JSON.stringify(calib[k])!==JSON.stringify(BASE_CALIB[k])) own[k]=calib[k]; for(const k in BASE_CALIB) if(!calib[k]) own[k]=[]; lsSet('zg_calib',own); };
 const saveTargets = () => { lsSet('zg_targets',targets); lsSet('zg_cur',curIdx); };
 
 async function loadImagesFromDB(){
@@ -611,7 +615,7 @@ const pageLabel = k => { const im=images[k]; return im? im.page+'ページ'+(im.
 function show(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id)); }
 function goHome(){ show('sHome'); refreshHome(); }
 function refreshHome(){
-  $('#ver').textContent='バージョン '+APP_VERSION;
+  $('#ver').textContent='バージョン '+APP_VERSION + (()=>{ const m=lsGet('zg_master',null); if(!m) return ''; const d=new Date(m.updated); return '　／　位置合わせ：パソコン版 '+(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); })();
   document.querySelectorAll('.verTag').forEach(e=>e.textContent=' '+APP_VERSION);
   const keys=sortedKeys(); const n=keys.length;
   const nAligned=keys.filter(k=>images[k].mos).length; const nPts=Object.values(calib).reduce((a,v)=>a+(v||[]).length,0);
@@ -1057,7 +1061,7 @@ function countFixes(m){ return Object.values(m).reduce((a,v)=>a+v.length,0); }
 function fixSnapshot(label){ const h=lsGet('zg_fixHist',[]); h.push({t:Date.now(),label,fixes:collectFixes()}); lsSet('zg_fixHist',h.slice(-40)); }
 function applyFixes(m){
   for(const k in calib){ const keep=(calib[k]||[]).filter(c=>!c.fix); if(keep.length) calib[k]=keep; else delete calib[k]; }
-  for(const k in EMBED_CALIB) if(!calib[k]) calib[k]=JSON.parse(JSON.stringify(EMBED_CALIB[k]));
+  for(const k in BASE_CALIB) if(!calib[k]) calib[k]=(BASE_CALIB[k]||[]).filter(c=>!c.fix).map(c=>({...c}));
   for(const k in m) calib[k]=(calib[k]||[]).concat(JSON.parse(JSON.stringify(m[k])));
   fix.stack=[]; lsSet('zg_fixStack',[]); saveCalib(); fixLive(); refreshHome();
 }
@@ -1084,6 +1088,30 @@ function restoreArea(){
   if(!confirm('この辺りの直し（'+n+'点）を消して、元の形に戻しますか？')) return;
   fixSnapshot('この辺りの直しを消す'); applyFixes(m); closeRestore(); fixMsg('⟲ この辺りの直し（'+n+'点）を消して、元の形に戻しました。'); }
 
+/* ---- パソコンで直した位置合わせを、スマホへ届ける ---- */
+const MASTER_URL = '/delivery-test/zenrin_calib.json';
+function exportMaster(){
+  const n=countFixes(collectFixes());
+  const data={version:2, updated:Date.now(), note:'ゼンリンGPS・配達アプリ・指示書で使う位置合わせ（地図そのものは入っていません）', calib};
+  download(new Blob([JSON.stringify(data)],{type:'application/json'}),'zenrin_calib.json');
+  alert('「zenrin_calib.json」を書き出しました（ずれ直し '+n+' 点を含む）。\nGitHubの delivery-test に同じ名前で上げると、スマホのゼンリンGPSと配達アプリが、次に開いたときに自動で読み込みます。');
+}
+async function loadMaster(){
+  try{
+    const r=await fetch(MASTER_URL+'?nc='+Date.now(),{cache:'no-store'}); if(!r.ok) return;
+    const m=await r.json(); if(!m||!m.calib||!m.updated) return;
+    const prev=lsGet('zg_master',null); if(prev && prev.updated>=m.updated) return;
+    // この端末だけの直しは、念のため履歴に控えてから、パソコンの位置合わせに入れ替える
+    const own=lsGet('zg_calib',{}); if(Object.keys(own).length) fixSnapshot('パソコンの位置合わせを読み込む前（この端末の直し）');
+    lsSet('zg_master',m); lsSet('zg_calib',{}); BASE_CALIB=m.calib; calib=JSON.parse(JSON.stringify(m.calib));
+    recomputeAll(); if(nZen) nZen.redraw(); refreshHome();
+    const d=new Date(m.updated); toastTop('パソコンで直した位置合わせを読み込みました（'+(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')+' 版）');
+  }catch(e){}
+}
+function toastTop(t){ let el=document.getElementById('toastTop'); if(!el){ el=document.createElement('div'); el.id='toastTop';
+  el.style.cssText='position:fixed;left:50%;top:60px;transform:translateX(-50%);z-index:3000;background:#1d3b5a;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;font-weight:bold;max-width:92vw;text-align:center'; document.body.appendChild(el); }
+  el.textContent=t; el.style.display='block'; clearTimeout(el._t); el._t=setTimeout(()=>el.style.display='none',5000); }
+
 function fixGoBack(){ const b=fix.back||lsGet('zg_backURL',null); if(b) location.href=b; else alert('戻り先の配達アプリが分かりません。配達アプリを開き直してください。'); }
 function startFixFromURL(){
   const q=new URLSearchParams(location.search); if(q.get('fix')!=='1') return;
@@ -1099,6 +1127,7 @@ function startFixFromURL(){
   try{ await openDB(); await loadImagesFromDB(); }catch(e){ $('#status').textContent='保存領域が使えません：'+e.message; }
   refreshHome();
   startFixFromURL();
+  if(location.protocol.startsWith('http')) loadMaster();
 })();
 </script>
 </body>
