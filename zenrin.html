@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ゼンリンGPS（試作）</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif;background:#f4f4f2;color:#222}
+.screen{display:none;height:100%;flex-direction:column}
+.screen.on{display:flex}
+header{background:#1d3b5a;color:#fff;padding:10px 12px;display:flex;align-items:center;gap:10px;flex:0 0 auto}
+header h1{font-size:17px;margin:0;flex:1}
+header button{background:#fff2;color:#fff;border:1px solid #fff6;border-radius:8px;padding:7px 12px;font-size:14px}
+.home{padding:16px;overflow:auto}
+.ver{color:#777;font-size:12px;margin:-4px 0 12px}
+.big{display:block;width:100%;padding:16px;margin:0 0 12px;font-size:18px;border-radius:12px;border:none;background:#2f6db3;color:#fff;text-align:left}
+.big small{display:block;font-size:13px;opacity:.85;margin-top:4px}
+.big.sub{background:#fff;color:#1d3b5a;border:1px solid #c8d3df}
+.card{background:#fff;border:1px solid #dde3ea;border-radius:12px;padding:12px;margin-bottom:12px;font-size:14px;line-height:1.6}
+.warn{color:#a3470a}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button.s{padding:8px 12px;border-radius:8px;border:1px solid #b9c4d0;background:#fff;font-size:14px}
+button.s.pri{background:#2f6db3;color:#fff;border-color:#2f6db3}
+button.s.red{color:#b00020;border-color:#e3a3ad}
+select,input[type=text]{font-size:15px;padding:7px;border-radius:8px;border:1px solid #b9c4d0}
+/* 位置合わせ */
+#alignBody{flex:1;display:flex;min-height:0}
+#alignBody>div{flex:1;position:relative;min-width:0}
+#zMap,#gMap{position:absolute;inset:0}
+.paneLbl{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:800;background:#000a;color:#fff;padding:3px 10px;border-radius:12px;font-size:13px;pointer-events:none;white-space:nowrap}
+#alignBar{flex:0 0 auto;background:#fff;border-top:1px solid #ccd;padding:8px;max-height:38%;overflow:auto;font-size:14px}
+#alignMsg{font-weight:bold;color:#1d3b5a;margin-bottom:6px}
+table.cp{border-collapse:collapse;width:100%;font-size:13px}
+table.cp td,table.cp th{border-bottom:1px solid #eee;padding:3px 4px;text-align:left}
+.res-ok{color:#18803a;font-weight:bold}.res-mid{color:#b06a00;font-weight:bold}.res-ng{color:#c00;font-weight:bold}
+.cpIcon{background:#e0245e;color:#fff;border:2px solid #fff;border-radius:50%;width:24px!important;height:24px!important;margin:-12px 0 0 -12px!important;font:bold 13px/20px sans-serif;text-align:center;box-shadow:0 0 3px #000}
+.cpIcon.g{background:#1565c0}
+.cpIcon.pend{background:#ffb300;color:#000}
+@media (max-width:700px){#alignBody{flex-direction:column}}
+/* ナビ */
+#navWrap{flex:1;position:relative;min-height:0}
+#nMap{position:absolute;inset:0}
+#navPanel{flex:0 0 auto;background:#fff;border-top:2px solid #1d3b5a;padding:8px 10px}
+#navTarget{font-size:24px;font-weight:bold;line-height:1.2}
+#navDist{font-size:22px;color:#c62828;font-weight:bold}
+#navInfo{font-size:13px;color:#555}
+.fab{position:absolute;right:10px;z-index:900;width:48px;height:48px;border-radius:50%;border:1px solid #889;background:#fff;font-size:20px;box-shadow:0 1px 4px #0004}
+#opWrap{position:absolute;left:10px;bottom:12px;z-index:900;background:#fffe;border-radius:10px;padding:6px 10px;font-size:12px;box-shadow:0 1px 4px #0003}
+#arrive{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:950;background:#18803a;color:#fff;font-size:20px;font-weight:bold;padding:10px 18px;border-radius:12px;display:none}
+.me{width:22px!important;height:22px!important;margin:-11px 0 0 -11px!important;border-radius:50%;background:#1e88e5;border:3px solid #fff;box-shadow:0 0 0 2px #1e88e5,0 0 8px #000a}
+.tg{width:26px!important;height:26px!important;margin:-13px 0 0 -13px!important;border-radius:50%;border:3px solid #fff;box-shadow:0 0 4px #000}
+.tg.cur{background:#e53935;animation:bl 1s infinite}.tg.next{background:#fb8c00}.tg.done{background:#1e63c6;opacity:.7}.tg.todo{background:#c2185b}
+@keyframes bl{50%{box-shadow:0 0 0 10px #e5393555}}
+.tgLbl{background:#fffd;border:1px solid #333;border-radius:4px;padding:0 4px;font-size:13px;font-weight:bold;white-space:nowrap}
+#listBody{flex:1;overflow:auto;padding:10px}
+.pt{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #dde;border-radius:8px;padding:8px;margin-bottom:6px}
+.pt .n{flex:1}
+.prog{height:8px;background:#e3e8ee;border-radius:4px;overflow:hidden;margin:6px 0}
+.prog>i{display:block;height:100%;background:#2f6db3;width:0}
+</style>
+</head>
+<body>
+
+<!-- ================= ホーム ================= -->
+<section class="screen on" id="sHome">
+<header><h1>ゼンリンGPS（試作）</h1></header>
+<div class="home">
+  <div class="ver" id="ver"></div>
+  <div class="card" id="status">読み込み中…</div>
+  <button class="big" onclick="openNav()">🧭 ゼンリン地図で配達（GPS誘導）<small>地図をタップして配達先を登録 → 順番に案内</small></button>
+  <button class="big" onclick="openAlign()">📌 ゼンリン地図の位置合わせ<small>地理院地図を「正」として、ゼンリン側を合わせる（パソコン向け）</small></button>
+  <button class="big sub" onclick="openAddr()">📍 住所で配達先を追加（グーグルで検索）</button>
+  <button class="big sub" onclick="openList()">📋 配達先の一覧・CSV取り込み</button>
+  <div class="card">
+    <b>地図の取り込み・受け渡し</b>（地図はこの端末の中だけに保存。ネットには上げません）
+    <div class="row" style="margin-top:8px">
+      <button class="s pri" onclick="$('#fImgs').click()">地図画像（JPG）を選んで取り込む</button>
+      <button class="s" onclick="$('#fPack').click()">地図パック（.zip）を取り込む</button>
+      <button class="s" onclick="exportPack()">地図パックを書き出す</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="s" onclick="exportCalib()">位置合わせだけ書き出す（.json）</button>
+      <button class="s" onclick="$('#fCalib').click()">位置合わせを読み込む</button>
+    </div>
+    <div class="prog" id="prog" style="display:none"><i></i></div>
+    <div style="font-size:12px;color:#666;margin-top:6px">パソコン：「地図データ」フォルダのJPGを全部選ぶ（Ctrl+A）。<br>スマホ：パソコンで書き出した「地図パック」をスマホに送って取り込む。</div>
+    <input type="file" id="fImgs" accept="image/jpeg,image/png" multiple hidden>
+    <input type="file" id="fPack" accept=".zip,application/zip" hidden>
+    <input type="file" id="fCalib" accept=".json,application/json" hidden>
+  </div>
+  <div class="card warn">⚠ ゼンリン地図は社内利用の承諾をもらっている地図です。地図パックをインターネットの公開場所（GitHubの公開リポジトリなど）に置かないでください。</div>
+</div>
+</section>
+
+<!-- ================= 位置合わせ ================= -->
+<section class="screen" id="sAlign">
+<header><button onclick="goHome()">◀ 戻る</button><h1>位置合わせ</h1>
+  <select id="pgSel" onchange="selectImage(this.value)"></select>
+</header>
+<div id="alignBody">
+  <div><div id="zMap"></div><div class="paneLbl">① ゼンリン地図で交差点などをタップ</div></div>
+  <div><div id="gMap"></div><div class="paneLbl">② 地理院地図で同じ場所をタップ</div></div>
+</div>
+<div id="alignBar">
+  <div id="alignMsg"></div>
+  <div class="row" style="margin-bottom:6px">
+    <button class="s" onclick="syncRight()">左の中心を右に表示</button>
+    <button class="s" onclick="cancelPending()">選びかけを取り消す</button>
+    <button class="s" onclick="flipImage()">🔄 上下を逆にする</button>
+    <label><input type="checkbox" id="ovChk" onchange="toggleOverlay()"> 右にゼンリンを重ねる</label>
+    <input type="range" id="ovOp" min="0" max="100" value="50" oninput="setOverlayOp()" style="width:110px">
+  </div>
+  <div id="cpTable"></div>
+  <div style="font-size:12px;color:#666;margin-top:6px">目安：4〜5か所を、ページの四隅に散らして選ぶと正確になります。道路の交差点の中心、橋の端など「どちらの地図でもはっきり分かる所」を選んでください。ずれ（m）が大きい点は選び間違いの可能性があります。</div>
+</div>
+</section>
+
+<!-- ================= ナビ ================= -->
+<section class="screen" id="sNav">
+<header><button onclick="stopNav();goHome()">◀ 戻る</button><h1>配達（ゼンリン）<span style="font-size:11px;font-weight:normal;opacity:.7" class="verTag"></span></h1>
+  <button onclick="openList()">一覧</button></header>
+<div id="navWrap">
+  <div id="nMap"></div>
+  <div id="arrive"></div>
+  <button class="fab" style="top:10px" id="followBtn" onclick="toggleFollow()" title="現在地に追従">◎</button>
+  <button class="fab" style="top:66px" onclick="addHere()" title="今いる場所を配達先に登録">＋</button>
+  <button class="fab" style="top:122px" onclick="openAddr()" title="住所で追加（グーグルで検索）">🔍</button>
+  <div id="opWrap">ゼンリンの濃さ <input type="range" id="navOp" min="0" max="100" value="100" oninput="setNavOp()" style="width:100px;vertical-align:middle"></div>
+</div>
+<div id="navPanel">
+  <div class="row" style="justify-content:space-between">
+    <div style="flex:1;min-width:0"><div id="navTarget">―</div><div id="navDist"></div><div id="navInfo"></div></div>
+    <div class="row" style="flex-direction:column;gap:6px">
+      <button class="s pri" style="font-size:18px;padding:12px 18px" onclick="completeCur()">配達完了</button>
+      <button class="s" onclick="undoCur()">↩ 一つ戻る</button>
+      <button class="s" onclick="openAddr()">🔍 住所で追加</button>
+    </div>
+  </div>
+  <div style="font-size:12px;color:#777;margin-top:4px">地図を長押し（パソコンは右クリック）で配達先を追加</div>
+</div>
+</section>
+
+<!-- ================= 一覧 ================= -->
+<section class="screen" id="sList">
+<header><button onclick="backFromList()">◀ 戻る</button><h1>配達先の一覧</h1></header>
+<div id="listBody"></div>
+<div style="padding:10px;background:#fff;border-top:1px solid #ccd" class="row">
+  <button class="s pri" onclick="openAddr()">📍 住所で追加</button>
+  <button class="s pri" onclick="$('#fCsv').click()">CSVを取り込む</button>
+  <button class="s" onclick="exportCsv()">CSVを書き出す</button>
+  <button class="s" onclick="resetDone()">完了をすべて戻す</button>
+  <button class="s red" onclick="clearTargets()">全部消す</button>
+  <input type="file" id="fCsv" accept=".csv,text/csv" hidden>
+</div>
+</section>
+
+<!-- ================= 住所で追加（グーグルで検索） ================= -->
+<div id="addrDlg" style="display:none;position:fixed;inset:0;z-index:2000;background:#0007;align-items:center;justify-content:center">
+ <div style="background:#fff;border-radius:14px;padding:14px;width:min(560px,94vw);max-height:92vh;overflow:auto;font-size:14px;line-height:1.6">
+  <div style="font-size:17px;font-weight:bold;margin-bottom:8px">📍 住所で配達先を追加</div>
+  <div>名前（例：12 山田様）<br><input type="text" id="adName" style="width:100%"></div>
+  <div style="margin-top:6px">住所（「島根県出雲市」は省略できます）<br><input type="text" id="adAddr" style="width:100%" placeholder="例：西林木町378"></div>
+  <button class="s pri" style="margin-top:8px;font-size:16px;width:100%" onclick="googleSearch()">① グーグルで検索（新しいタブで開きます）</button>
+  <div style="margin-top:10px">② グーグルマップに出た場所の座標をここに貼り付け</div>
+  <div class="row"><input type="text" id="adCoord" style="flex:1" placeholder="グーグルマップのアドレス、または 35.40, 132.77" oninput="parseCoordBox()">
+   <button class="s" onclick="pasteCoord()">貼り付け</button></div>
+  <div id="adMsg" style="margin-top:4px;font-weight:bold"></div>
+  <div style="font-size:12px;color:#666;margin-top:6px">
+   パソコン：検索結果が出たら、上のアドレス欄（https://www.google.com/maps/place/…）をコピーして戻る。<br>
+   スマホ：赤いピンのあたりを長押し → 出てきた「35.4…, 132.7…」の数字をタップしてコピーして戻る。<br>
+   戻ってくると自動で貼り付けを試みます。</div>
+  <div class="row" style="margin-top:10px;justify-content:flex-end">
+   <button class="s" onclick="closeAddr()">やめる</button>
+   <button class="s pri" id="adNext" onclick="addrNext()" disabled>③ ゼンリン地図で位置を確かめる</button>
+  </div>
+ </div>
+</div>
+<div id="confirmBar" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:1500;background:#fff8e1;border-top:3px solid #ffb300;padding:10px">
+ <div style="font-weight:bold" id="cfTitle"></div>
+ <div style="font-size:13px;color:#555">オレンジの印を指で動かして、ゼンリン地図の家の上に合わせてください。</div>
+ <div class="row" style="margin-top:6px;justify-content:flex-end">
+  <button class="s" onclick="cancelConfirm()">やめる</button>
+  <button class="s pri" style="font-size:16px" onclick="saveConfirm()">この位置で登録</button>
+ </div>
+</div>
+
+<script>
+'use strict';
+const APP_VERSION = '試作5 (2026-12-04)';
+const $ = s => document.querySelector(s);
+
+/* ------------------------------------------------------------
+   座標の土台（住所から指示書リスト.py と同じ式）
+   緯度経度 ⇔ 平面のメートル(E,N) ⇔ 索引図の位置
+------------------------------------------------------------ */
+const LAT0 = 35.38, LON0 = 132.75, MLAT = 110950.0, MLON = 90750.0;
+const AFF = [0.3368113944244811, 0.0033311990179118586, 966.7588441281496,
+             0.0036419885294035424, -0.33071924774401235, 1441.5498736984005];
+const SHEAR_V = 0.0100, SHEAR_H = 0.0129;
+const U = [7, 499, 755, 982, 1232, 1482, 1730, 1980, 2230];
+const INDEX_BOXES = {
+  30:[U[0],624.5,U[1],956], 31:[U[1],624.5,U[3],956], 39:[U[3],624.5,U[5],956],
+  32:[U[3],289.4,U[5],624.5], 33:[U[5],120.3,U[7],458.3],
+  34:[U[7],120.3,U[8],288.7], 35:[U[7],288.7,U[8],458.3],
+  36:[U[5],458.3,U[6],624.5], 37:[U[6],458.3,U[7],624.5], 38:[U[7],458.3,U[8],624.5],
+  40:[U[5],624.5,U[6],790.5], 41:[U[6],624.5,U[7],790.5], 42:[U[7],624.5,U[8],790.5],
+  44:[U[5],790.5,U[6],956], 45:[U[6],790.5,U[7],956], 46:[U[7],790.5,U[8],956],
+  56:[U[0],956,U[1],1291.5], 72:[U[0],1291.5,U[1],1625],
+  88:[U[0],1625,254.7,1790], 89:[254.7,1625,U[1],1790]
+};
+[[[57,58,59,60,61,62],956,1124],[[63,64,65,66,67,68],1124,1291.5],[[73,74,75,76,77,78],1291.5,1459],
+ [[79,80,81,82,83,84],1459,1625],[[90,91,92,93,94,95],1625,1790]].forEach(([row,v0,v1])=>
+  row.forEach((pg,i)=>INDEX_BOXES[pg]=[U[1+i],v0,U[2+i],v1]));
+
+const ll2EN = (lat,lon) => [(lon-LON0)*MLON, (lat-LAT0)*MLAT];
+const EN2ll = (E,N) => [LAT0+N/MLAT, LON0+E/MLON];
+function px2EN(x,y){ const [a,b,c,d,e,f]=AFF; x-=c; y-=f; const det=a*e-b*d; return [(e*x-b*y)/det, (-d*x+a*y)/det]; }
+function uv2px(u,v){ let x=u,y=v; for(let i=0;i<3;i++){ x=u-SHEAR_V*(y-900); y=v+SHEAR_H*(x-1100);} return [x,y]; }
+
+/* 地図枠.json（スキャンの傾きと、地図部分の切り取り枠）— 指示書作成と同じ切り取り方 */
+const FRAMES = {"031_L":[-0.14323915036830656,[145,310,3094,4267]],"031_R":[0,[133,317,3062,4280]],"034_R":[0,[133,317,3062,4280]],"035_L":[0,[147,317,3097,4280]],"035_R":[0,[133,317,3062,4280]],"036_L":[0,[147,317,3097,4280]],"036_R":[-0.2864765102770745,[136,317,3071,4274]],"037_L":[0,[147,317,3097,4280]],"037_R":[-0.2864765102770745,[129,314,3067,4270]],"038_L":[0,[152,314,3097,4270]],"038_R":[-0.14323915036830656,[129,314,3067,4274]],"039_L":[-0.14323915036830656,[149,317,3097,4274]],"039_R":[-0.4297102894010436,[133,310,3064,4267]],"040_L":[0,[147,317,3097,4280]],"040_R":[0,[133,317,3062,4280]],"041_L":[0,[156,314,3097,4274]],"041_R":[-0.2864765102770745,[126,310,3067,4270]],"042_L":[0.14323915036830656,[177,314,3122,4270]],"044_L":[0,[147,317,3097,4280]],"044_R":[0,[133,317,3062,4280]],"057_L":[0,[156,314,3097,4274]],"057_R":[0,[133,317,3062,4280]],"058_L":[0,[147,317,3097,4280]],"058_R":[0,[133,317,3062,4280]],"059_L":[-0.14323915036830656,[156,317,3097,4274]],"059_R":[-0.2864765102770745,[129,314,3067,4274]],"060_L":[0,[147,317,3097,4280]],"063_L":[0,[147,317,3097,4280]],"063_R":[-0.2864765102770745,[126,314,3067,4274]],"064_L":[0,[147,317,3097,4280]],"064_R":[-0.14323915036830656,[122,310,3064,4270]],"065_L":[-0.14323915036830656,[156,307,3104,4267]],"032_L":[0,[159,317,3104,4274]],"032_R":[-0.2864765102770745,[129,314,3067,4270]],"033_R":[-0.2864765102770745,[133,314,3071,4270]]};
+const MARGIN = {L:[0.042,0.064,0.117,0.137], R:[0.038,0.064,0.127,0.137]};
+
+function parseName(fname){
+  const m = /^0*(\d+)_?([LR])\.(jpe?g|png)$/i.exec(fname);
+  if(!m) return null;
+  const page = +m[1], side = m[2].toUpperCase();
+  return {page, side, key: String(page).padStart(3,'0')+'_'+side};
+}
+
+/* ------------------------------------------------------------
+   位置合わせ（画像の点(x,y) → 平面のメートル(E,N)）
+   0点：索引図の式で仮の位置 / 1点：仮の位置を平行移動 /
+   2点：移動＋回転＋拡大縮小 / 3点以上：アフィン（最小二乗）
+------------------------------------------------------------ */
+function affFrom3(src, dst){ // src:[[x,y]x3], dst:[[E,N]x3] → [p0..p5]
+  const [[x0,y0],[x1,y1],[x2,y2]] = src;
+  const det = (x1-x0)*(y2-y0)-(x2-x0)*(y1-y0);
+  const solve = (v0,v1,v2) => {
+    const a = ((v1-v0)*(y2-y0)-(v2-v0)*(y1-y0))/det;
+    const b = ((x1-x0)*(v2-v0)-(x2-x0)*(v1-v0))/det;
+    return [a,b,v0-a*x0-b*y0];
+  };
+  const e = solve(dst[0][0],dst[1][0],dst[2][0]), n = solve(dst[0][1],dst[1][1],dst[2][1]);
+  return [...e, ...n];
+}
+function guessTransform(img){
+  const box = INDEX_BOXES[img.page]; if(!box) return null;
+  const [u0,v0,u1,v1] = box, W = img.w, H = img.h;
+  const toEN = (x,y) => {
+    const fu = (img.side==='L'?0:0.5) + (x/W)*0.5, fv = y/H;
+    const [px,py] = uv2px(u0+fu*(u1-u0), v0+fv*(v1-v0));
+    return px2EN(px,py);
+  };
+  const src = [[0,0],[W,0],[0,H]];
+  return affFrom3(src, src.map(([x,y])=>toEN(x,y)));
+}
+function lsqAffine(pts){ // pts:[{x,y,E,N}]
+  let S=[[0,0,0],[0,0,0],[0,0,0]], be=[0,0,0], bn=[0,0,0];
+  const mx = pts.reduce((s,p)=>s+p.x,0)/pts.length, my = pts.reduce((s,p)=>s+p.y,0)/pts.length;
+  for(const p of pts){ const r=[p.x-mx,p.y-my,1];
+    for(let i=0;i<3;i++){ for(let j=0;j<3;j++) S[i][j]+=r[i]*r[j]; be[i]+=r[i]*p.E; bn[i]+=r[i]*p.N; } }
+  const sol = b => { // 3x3 ガウス消去
+    const M = S.map((r,i)=>[...r,b[i]]);
+    for(let c=0;c<3;c++){ let piv=c; for(let r=c+1;r<3;r++) if(Math.abs(M[r][c])>Math.abs(M[piv][c])) piv=r;
+      [M[c],M[piv]]=[M[piv],M[c]]; if(Math.abs(M[c][c])<1e-12) return null;
+      for(let r=0;r<3;r++) if(r!==c){ const f=M[r][c]/M[c][c]; for(let k=c;k<4;k++) M[r][k]-=f*M[c][k]; } }
+    return [M[0][3]/M[0][0], M[1][3]/M[1][1], M[2][3]/M[2][2]];
+  };
+  const e = sol(be), n = sol(bn); if(!e||!n) return null;
+  return [e[0],e[1],e[2]-e[0]*mx-e[1]*my, n[0],n[1],n[2]-n[0]*mx-n[1]*my];
+}
+function similarity2(pts, guess){ // 2点：複素数で 移動・回転・拡大
+  const z = p => [p.x, -p.y], w = p => [p.E, p.N];
+  const [a,b] = pts; const dz=[z(b)[0]-z(a)[0], z(b)[1]-z(a)[1]], dw=[w(b)[0]-w(a)[0], w(b)[1]-w(a)[1]];
+  const den = dz[0]*dz[0]+dz[1]*dz[1]; if(den<1) return guess;
+  const A=[(dw[0]*dz[0]+dw[1]*dz[1])/den, (dw[1]*dz[0]-dw[0]*dz[1])/den];
+  const za=z(a), B=[w(a)[0]-(A[0]*za[0]-A[1]*za[1]), w(a)[1]-(A[0]*za[1]+A[1]*za[0])];
+  // E = A0*x + A1*y + B0 ,  N = A1*x - A0*y + B1  （y は下向きなので符号を合わせる）
+  return [A[0], A[1], B[0], A[1], -A[0], B[1]];
+}
+function computeTransform(img){
+  const g = guessTransform(img);
+  const cps = (calib[img.key]||[]).map(c=>{ const [E,N]=ll2EN(c.lat,c.lon); return {x:c.x,y:c.y,E,N}; });
+  let T = g, how = '仮（索引図の式）';
+  if(cps.length===1 && g){ const p=cps[0], [E0,N0]=applyT(g,p.x,p.y); T=[g[0],g[1],g[2]+p.E-E0,g[3],g[4],g[5]+p.N-N0]; how='1点（平行移動のみ）'; }
+  else if(cps.length===2){ T = similarity2(cps,g); how='2点（移動・回転・拡大）'; }
+  else if(cps.length>=3){ T = lsqAffine(cps)||g; how=cps.length+'点（精密）'; }
+  img.T = T; img.how = how; img.ncp = cps.length;
+  img.res = cps.map(p=>{ const [E,N]=applyT(T,p.x,p.y); return Math.hypot(E-p.E,N-p.N); });
+  return T;
+}
+const applyT = (T,x,y) => [T[0]*x+T[1]*y+T[2], T[3]*x+T[4]*y+T[5]];
+function invT(T,E,N){ const det=T[0]*T[4]-T[1]*T[3]; E-=T[2]; N-=T[5]; return [(T[4]*E-T[1]*N)/det, (-T[3]*E+T[0]*N)/det]; }
+const imgLL = (img,x,y) => { const [E,N]=applyT(img.T,x,y); return EN2ll(E,N); };
+
+/* ------------------------------------------------------------
+   保存（地図画像は IndexedDB、そのほかは localStorage）
+------------------------------------------------------------ */
+let db = null;
+function openDB(){ return new Promise((res,rej)=>{ const r=indexedDB.open('zenrinGPS',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('images',{keyPath:'key'});
+  r.onsuccess=()=>{db=r.result;res()}; r.onerror=()=>rej(r.error); }); }
+const idb = (mode,fn) => new Promise((res,rej)=>{ const t=db.transaction('images',mode); const st=t.objectStore('images'); const out=fn(st);
+  t.oncomplete=()=>res(out&&out.result!==undefined?out.result:out); t.onerror=()=>rej(t.error); });
+const lsGet = (k,d) => { try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(e){ return d; } };
+const lsSet = (k,v) => { try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){ alert('保存できませんでした：'+e.message); } };
+
+let images = {};          // key → {key,page,side,w,h,blob,url,T}
+let calib = lsGet('zg_calib',{});      // key → [{x,y,lat,lon}]
+let targets = lsGet('zg_targets',[]);  // [{id,name,lat,lon,done}]
+let curIdx = lsGet('zg_cur',0);
+const saveCalib = () => lsSet('zg_calib',calib);
+const saveTargets = () => { lsSet('zg_targets',targets); lsSet('zg_cur',curIdx); };
+
+async function loadImagesFromDB(){
+  const all = await idb('readonly', st=>st.getAll());
+  for(const im of all){ im.url = URL.createObjectURL(im.blob); images[im.key]=im; computeTransform(im); }
+}
+function sortedKeys(){ return Object.keys(images).sort(); }
+
+/* 画像を取り込む：傾きを直して地図部分だけ切り取る（指示書作成と同じ） */
+async function importImageFile(file, name){
+  const info = parseName(name||file.name); if(!info) return false;
+  const bmp = await createImageBitmap(file, {imageOrientation:'from-image'});
+  const W0 = bmp.width, H0 = bmp.height;
+  const fr = FRAMES[info.key];
+  let ang = 0, box;
+  if(fr && Math.abs(W0-3508)<3 && Math.abs(H0-4960)<3){ ang = fr[0]; box = fr[1]; }
+  else { const m = MARGIN[info.side]; box=[Math.round(W0*m[0]),Math.round(H0*m[1]),Math.round(W0*(1-m[2])),Math.round(H0*(1-m[3]))]; }
+  const cw = box[2]-box[0], ch = box[3]-box[1];
+  const cv = document.createElement('canvas'); cv.width=cw; cv.height=ch;
+  const ctx = cv.getContext('2d'); ctx.fillStyle='#fff'; ctx.fillRect(0,0,cw,ch);
+  ctx.translate(-box[0],-box[1]);
+  if(ang){ ctx.translate(W0/2,H0/2); ctx.rotate(-ang*Math.PI/180); ctx.translate(-W0/2,-H0/2); }
+  ctx.drawImage(bmp,0,0); bmp.close && bmp.close();
+  const blob = await new Promise(r=>cv.toBlob(r,'image/jpeg',0.86));
+  const rec = {key:info.key, page:info.page, side:info.side, w:cw, h:ch, blob};
+  await idb('readwrite', st=>st.put(rec));
+  if(images[info.key]) URL.revokeObjectURL(images[info.key].url);
+  rec.url = URL.createObjectURL(blob); images[info.key]=rec; computeTransform(rec);
+  return true;
+}
+function progress(i,n){ const p=$('#prog'); p.style.display=n?'block':'none'; if(n) p.firstChild.style.width=(100*i/n)+'%'; }
+
+/* 取り込む前の点検：同じページ・同じ左右の画像が2枚あるとき、
+   他のページとまったく同じ中身（コピーの取り違え）の方を外す */
+async function fileHash(f){ const h=await crypto.subtle.digest('SHA-256', await f.arrayBuffer()); return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join(''); }
+async function checkFiles(fs){
+  const items=[]; const warn=[];
+  for(const f of fs){ const info=parseName(f.name); if(!info){ items.push({f,info:null}); continue; }
+    let h=null; try{ h=await fileHash(f); }catch(e){} items.push({f,info,h}); }
+  const byKey={}; items.filter(x=>x.info).forEach(x=>(byKey[x.info.key]=byKey[x.info.key]||[]).push(x));
+  const skip=new Set();
+  for(const k in byKey){ const g=byKey[k]; if(g.length<2) continue;
+    for(const x of g){ const twin=items.find(y=>y!==x&&y.info&&y.info.key!==k&&y.h&&y.h===x.h);
+      if(twin && g.some(y=>y!==x&&!skip.has(y))){ skip.add(x); warn.push(`「${x.f.name}」は「${twin.f.name}」と中身がまったく同じ（コピーの取り違え）なので外しました。${pageLabel2(k)}は「${g.find(y=>y!==x).f.name}」を使います。`); } }
+    const rest=g.filter(y=>!skip.has(y)); if(rest.length>1){ rest.slice(0,-1).forEach(y=>skip.add(y)); warn.push(`${pageLabel2(k)}の画像が${rest.length}枚あります（${rest.map(y=>y.f.name).join('、')}）。最後の「${rest[rest.length-1].f.name}」を使いました。`); } }
+  for(const x of items) for(const y of items) if(x!==y&&x.info&&y.info&&x.info.key<y.info.key&&x.h&&x.h===y.h&&!skip.has(x)&&!skip.has(y))
+    warn.push(`「${x.f.name}」と「${y.f.name}」は中身がまったく同じです。どちらかのページが取り違えの可能性があります。`);
+  return {files:items.filter(x=>!skip.has(x)).map(x=>x.f), warn};
+}
+const pageLabel2 = k => { const m=/^(\d+)_([LR])$/.exec(k); return m? (+m[1])+'ページ'+(m[2]==='L'?'左':'右') : k; };
+
+$('#fImgs').onchange = async e => {
+  progress(0,1);
+  const chk=await checkFiles([...e.target.files]); const fs=chk.files; let ok=0, ng=[];
+  for(let i=0;i<fs.length;i++){ progress(i,fs.length);
+    try{ if(await importImageFile(fs[i])) ok++; else ng.push(fs[i].name); }catch(err){ ng.push(fs[i].name+'（'+err.message+'）'); } }
+  progress(0,0); e.target.value=''; refreshHome();
+  alert(ok+'枚を取り込みました。'+(ng.length?'\n取り込めなかったもの：'+ng.join('、'):'')+(chk.warn.length?'\n\n【注意】\n'+chk.warn.join('\n'):''));
+};
+async function exportPack(){
+  const keys=sortedKeys(); if(!keys.length) return alert('地図がまだ取り込まれていません。');
+  const zip=new JSZip();
+  zip.file('位置合わせ.json', JSON.stringify({version:1, calib}, null, 1));
+  for(const k of keys){ zip.file('地図/'+k+'.jpg', images[k].blob); }
+  zip.file('meta.json', JSON.stringify(keys.map(k=>({key:k,w:images[k].w,h:images[k].h}))));
+  const blob=await zip.generateAsync({type:'blob'},m=>progress(m.percent,100)); progress(0,0);
+  download(blob,'ゼンリン地図パック_'+today()+'.zip');
+}
+$('#fPack').onchange = async e => {
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  try{
+    const zip=await JSZip.loadAsync(f);
+    const meta=JSON.parse(await zip.file('meta.json').async('string'));
+    for(let i=0;i<meta.length;i++){ progress(i,meta.length);
+      const m=meta[i], info=parseName(m.key+'.jpg');
+      const blob=new Blob([await zip.file('地図/'+m.key+'.jpg').async('arraybuffer')],{type:'image/jpeg'});
+      const rec={key:m.key,page:info.page,side:info.side,w:m.w,h:m.h,blob};
+      await idb('readwrite',st=>st.put(rec));
+      if(images[m.key]) URL.revokeObjectURL(images[m.key].url);
+      rec.url=URL.createObjectURL(blob); images[m.key]=rec;
+    }
+    const c=zip.file('位置合わせ.json'); if(c){ const j=JSON.parse(await c.async('string')); mergeCalib(j.calib||{}); }
+    Object.values(images).forEach(computeTransform);
+    progress(0,0); refreshHome(); alert(meta.length+'枚の地図と位置合わせを取り込みました。');
+  }catch(err){ progress(0,0); alert('取り込めませんでした：'+err.message); }
+};
+function mergeCalib(c){ // 読み込んだ方を優先（同じページは入れ替え）
+  for(const k in c) calib[k]=c[k]; saveCalib();
+}
+function exportCalib(){ download(new Blob([JSON.stringify({version:1,calib},null,1)],{type:'application/json'}),'位置合わせ_'+today()+'.json'); }
+$('#fCalib').onchange = async e => { const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  try{ const j=JSON.parse(await f.text()); mergeCalib(j.calib||{}); Object.values(images).forEach(computeTransform); refreshHome(); alert('位置合わせを読み込みました。'); }
+  catch(err){ alert('読み込めませんでした：'+err.message); } };
+function download(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000); }
+function today(){ const d=new Date(); return d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0'); }
+
+/* ------------------------------------------------------------
+   Leaflet：ゼンリン地図を地理院地図の上に重ねる層
+------------------------------------------------------------ */
+const gsiLayer = () => L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png',
+  {maxNativeZoom:18, maxZoom:22, attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>'});
+
+const ZenrinLayer = L.Layer.extend({
+  initialize(opt){ this.opt=Object.assign({opacity:1, only:null}, opt||{}); this._els={}; },
+  onAdd(map){
+    this._c = L.DomUtil.create('div','leaflet-zoom-hide');
+    this._c.style.opacity = this.opt.opacity;
+    map.getPane('overlayPane').appendChild(this._c);
+    map.on('zoomend viewreset moveend', this.redraw, this);
+    this.redraw();
+  },
+  onRemove(map){ map.off('zoomend viewreset moveend', this.redraw, this); this._c.remove(); this._els={}; },
+  setOpacity(o){ this.opt.opacity=o; if(this._c) this._c.style.opacity=o; },
+  setOnly(k){ this.opt.only=k; this.redraw(); },
+  redraw(){
+    if(!this._map) return;
+    const map=this._map, vb=map.getBounds().pad(0.3);
+    const keys = this.opt.only ? [this.opt.only] : sortedKeys();
+    const want = new Set();
+    for(const k of keys){
+      const im=images[k]; if(!im||!im.T) continue;
+      const c=[[0,0],[im.w,0],[im.w,im.h],[0,im.h]].map(([x,y])=>imgLL(im,x,y));
+      if(!vb.intersects(L.latLngBounds(c))) continue;
+      want.add(k);
+      let el=this._els[k];
+      if(!el){ el=this._els[k]=document.createElement('img'); el.src=im.url; el.draggable=false;
+        Object.assign(el.style,{position:'absolute',left:0,top:0,transformOrigin:'0 0',maxWidth:'none',pointerEvents:'none',userSelect:'none'});
+        this._c.appendChild(el); }
+      else if(el.src!==im.url) el.src=im.url;
+      const p0=map.latLngToLayerPoint(imgLL(im,0,0)), p1=map.latLngToLayerPoint(imgLL(im,im.w,0)), p2=map.latLngToLayerPoint(imgLL(im,0,im.h));
+      el.style.width=im.w+'px'; el.style.height=im.h+'px';
+      el.style.transform=`matrix(${(p1.x-p0.x)/im.w},${(p1.y-p0.y)/im.w},${(p2.x-p0.x)/im.h},${(p2.y-p0.y)/im.h},${p0.x},${p0.y})`;
+    }
+    for(const k in this._els) if(!want.has(k)){ this._els[k].remove(); delete this._els[k]; }
+  }
+});
+
+/* 緯度経度 → どのページのどこか（重なりは後の画像を優先） */
+function llToImage(lat,lon){
+  const [E,N]=ll2EN(lat,lon); let hit=null;
+  for(const k of sortedKeys()){ const im=images[k]; if(!im.T) continue; const [x,y]=invT(im.T,E,N);
+    if(x>=0&&y>=0&&x<im.w&&y<im.h) hit={key:k,x,y}; }
+  return hit;
+}
+const pageLabel = k => { const im=images[k]; return im? im.page+'ページ'+(im.side==='L'?'左':'右') : k; };
+
+/* ------------------------------------------------------------
+   画面の切り替え
+------------------------------------------------------------ */
+function show(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id)); }
+function goHome(){ show('sHome'); refreshHome(); }
+function refreshHome(){
+  $('#ver').textContent='バージョン '+APP_VERSION;
+  document.querySelectorAll('.verTag').forEach(e=>e.textContent=' '+APP_VERSION);
+  const keys=sortedKeys(); const n=keys.length;
+  const nAligned=keys.filter(k=>(calib[k]||[]).length>=3).length;
+  const left=targets.filter(t=>!t.done).length;
+  $('#status').innerHTML = n
+    ? `地図：<b>${n}枚</b>取り込み済み／位置合わせ（3点以上）：<b>${nAligned}枚</b><br>配達先：${targets.length}件（残り${left}件）`
+      + (nAligned<n?'<br><span class="warn">位置合わせが済んでいないページは、仮の位置（数十mずれることがあります）で表示します。</span>':'')
+    : '<span class="warn">地図がまだ取り込まれていません。下の「地図画像（JPG）を選んで取り込む」から始めてください。</span>';
+}
+
+/* ------------------------------------------------------------
+   位置合わせ画面
+------------------------------------------------------------ */
+let zMap=null, gMap=null, zImgLayer=null, zMarkers=[], gMarkers=[], pending=null, pendMk=null, predMk=null, curKey=null, ovLayer=null;
+function openAlign(){
+  const keys=sortedKeys(); if(!keys.length) return alert('先に地図を取り込んでください。');
+  show('sAlign');
+  if(!zMap){
+    zMap=L.map('zMap',{crs:L.CRS.Simple,minZoom:-4,maxZoom:3,zoomSnap:0.25,attributionControl:false});
+    gMap=L.map('gMap',{zoomSnap:0.25,maxZoom:22}).addLayer(gsiLayer());
+    zMap.on('click',e=>{ if(!curKey) return; const x=e.latlng.lng, y=-e.latlng.lat, im=images[curKey];
+      if(x<0||y<0||x>im.w||y>im.h) return; setPending(x,y); });
+    gMap.on('click',e=>{ if(!pending) return;
+      (calib[curKey]=calib[curKey]||[]).push({x:+pending.x.toFixed(1),y:+pending.y.toFixed(1),lat:+e.latlng.lat.toFixed(7),lon:+e.latlng.lng.toFixed(7)});
+      saveCalib(); cancelPending(); computeTransform(images[curKey]); drawCps(); if(ovLayer) ovLayer.redraw(); });
+  }
+  const sel=$('#pgSel'); sel.innerHTML=keys.map(k=>`<option value="${k}">${pageLabel(k)}（${(calib[k]||[]).length}点）</option>`).join('');
+  const k = curKey && images[curKey] ? curKey : keys[0]; sel.value=k;
+  setTimeout(()=>{ zMap.invalidateSize(); gMap.invalidateSize(); selectImage(k); },50);
+}
+function selectImage(k){
+  curKey=k; const im=images[k]; cancelPending(); $('#pgSel').value=k;
+  if(zImgLayer) zImgLayer.remove();
+  const b=[[-im.h,0],[0,im.w]];
+  zImgLayer=L.imageOverlay(im.url,b).addTo(zMap); zMap.fitBounds(b);
+  if(ovLayer) ovLayer.setOnly(k);
+  const c=imgLL(im,im.w/2,im.h/2); gMap.setView(c,16);
+  drawCps();
+}
+function setPending(x,y){
+  pending={x,y};
+  if(pendMk) pendMk.remove();
+  pendMk=L.marker([-y,x],{icon:L.divIcon({className:'cpIcon pend',html:'？'})}).addTo(zMap);
+  // 今の位置合わせで予想される場所を右に表示（探す手間を減らす）
+  const ll=imgLL(images[curKey],x,y);
+  if(predMk) predMk.remove();
+  predMk=L.circle(ll,{radius:25,color:'#ffb300',weight:3,fill:false,dashArray:'6 4'}).addTo(gMap);
+  gMap.setView(ll, Math.max(gMap.getZoom(),17));
+  updateAlignMsg();
+}
+/* 画像を180度回して保存し直す（すでに入れた点も一緒に回すので、位置合わせは崩れない） */
+async function flipImage(){
+  const im=images[curKey]; if(!im) return;
+  if(!confirm(pageLabel(curKey)+'の地図を上下逆（180度回転）にしますか？')) return;
+  const bmp=await createImageBitmap(im.blob);
+  const cv=document.createElement('canvas'); cv.width=im.w; cv.height=im.h;
+  const ctx=cv.getContext('2d'); ctx.translate(im.w,im.h); ctx.rotate(Math.PI); ctx.drawImage(bmp,0,0); bmp.close&&bmp.close();
+  const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.9));
+  const rec={key:im.key,page:im.page,side:im.side,w:im.w,h:im.h,blob};
+  await idb('readwrite',st=>st.put(rec));
+  URL.revokeObjectURL(im.url); rec.url=URL.createObjectURL(blob); images[curKey]=rec;
+  (calib[curKey]||[]).forEach(c=>{ c.x=+(im.w-c.x).toFixed(1); c.y=+(im.h-c.y).toFixed(1); }); saveCalib();
+  computeTransform(rec); selectImage(curKey); if(ovLayer) ovLayer.redraw(); if(nZen) nZen.redraw();
+}
+function cancelPending(){ pending=null; if(pendMk){pendMk.remove();pendMk=null;} if(predMk){predMk.remove();predMk=null;} updateAlignMsg(); }
+function syncRight(){ if(!curKey) return; const c=zMap.getCenter(); gMap.setView(imgLL(images[curKey],c.lng,-c.lat), Math.max(gMap.getZoom(),17)); }
+function updateAlignMsg(){
+  const im=images[curKey]; if(!im) return;
+  $('#alignMsg').textContent = pending
+    ? '② 右の地理院地図で、同じ場所をタップしてください（黄色の点線の円は予想位置）'
+    : `① 左のゼンリン地図で目印をタップ ／ ${pageLabel(curKey)}：${im.how}`;
+}
+function drawCps(){
+  zMarkers.forEach(m=>m.remove()); gMarkers.forEach(m=>m.remove()); zMarkers=[]; gMarkers=[];
+  const im=images[curKey], cps=calib[curKey]||[];
+  cps.forEach((c,i)=>{
+    zMarkers.push(L.marker([-c.y,c.x],{icon:L.divIcon({className:'cpIcon',html:String(i+1)})}).addTo(zMap));
+    gMarkers.push(L.marker([c.lat,c.lon],{icon:L.divIcon({className:'cpIcon g',html:String(i+1)})}).addTo(gMap));
+  });
+  const cls=r=>r<3?'res-ok':r<8?'res-mid':'res-ng';
+  $('#cpTable').innerHTML = cps.length ? '<table class="cp"><tr><th>点</th><th>ずれ</th><th></th></tr>'+cps.map((c,i)=>
+    `<tr><td>${i+1}</td><td class="${cls(im.res[i]||0)}">${cps.length>=3?(im.res[i]||0).toFixed(1)+' m':'（3点目から計算）'}</td>
+     <td><button class="s" onclick="zoomCp(${i})">見る</button> <button class="s red" onclick="delCp(${i})">消す</button></td></tr>`).join('')+'</table>'
+    : '<div style="color:#777">まだ点がありません。</div>';
+  const o=$('#pgSel').querySelector(`option[value="${curKey}"]`); if(o) o.textContent=`${pageLabel(curKey)}（${cps.length}点）`;
+  updateAlignMsg();
+}
+function zoomCp(i){ const c=calib[curKey][i]; zMap.setView([-c.y,c.x],1); gMap.setView([c.lat,c.lon],18); }
+function delCp(i){ if(!confirm((i+1)+'番の点を消しますか？')) return; calib[curKey].splice(i,1); saveCalib(); computeTransform(images[curKey]); drawCps(); if(ovLayer) ovLayer.redraw(); }
+function toggleOverlay(){
+  if($('#ovChk').checked){ ovLayer=new ZenrinLayer({opacity:$('#ovOp').value/100, only:curKey}).addTo(gMap); }
+  else if(ovLayer){ ovLayer.remove(); ovLayer=null; }
+}
+function setOverlayOp(){ if(ovLayer) ovLayer.setOpacity($('#ovOp').value/100); }
+
+/* ------------------------------------------------------------
+   配達（GPS誘導）画面
+------------------------------------------------------------ */
+let nMap=null, nZen=null, meMk=null, accC=null, tgLayer=null, lineToT=null, watchId=null, me=null, follow=true, arriveTimer=null, lastArrivedId=null;
+const ARRIVE_M = 13;
+function openNav(){
+  show('sNav');
+  if(!nMap){
+    nMap=L.map('nMap',{zoomSnap:0.25,maxZoom:22,zoomControl:true}).addLayer(gsiLayer());
+    nZen=new ZenrinLayer({opacity:lsGet('zg_navOp',100)/100}).addTo(nMap);
+    $('#navOp').value=lsGet('zg_navOp',100);
+    tgLayer=L.layerGroup().addTo(nMap);
+    nMap.on('dragstart',()=>{ follow=false; $('#followBtn').style.background='#fff'; });
+    nMap.on('contextmenu',e=>addTarget(e.latlng.lat,e.latlng.lng));
+    const t=targets.find(t=>!t.done)||targets[0];
+    if(t) nMap.setView([t.lat,t.lon],17);
+    else { const k=sortedKeys()[0]; nMap.setView(k?imgLL(images[k],images[k].w/2,images[k].h/2):[35.395,132.755],16); }
+  }
+  setTimeout(()=>{ nMap.invalidateSize(); nZen.redraw(); },50);
+  follow=true; $('#followBtn').style.background='#cfe3ff';
+  drawTargets(); startGPS(); updatePanel();
+}
+function setNavOp(){ const v=+$('#navOp').value; nZen.setOpacity(v/100); lsSet('zg_navOp',v); }
+function startGPS(){
+  if(watchId!==null || !navigator.geolocation) return;
+  watchId=navigator.geolocation.watchPosition(onPos, err=>{ $('#navInfo').textContent='GPSが使えません：'+err.message; },
+    {enableHighAccuracy:true, maximumAge:1000, timeout:15000});
+}
+function stopNav(){ if(watchId!==null){ navigator.geolocation.clearWatch(watchId); watchId=null; } }
+function onPos(p){
+  me={lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy, spd:p.coords.speed};
+  const ll=[me.lat,me.lon];
+  if(!meMk){ meMk=L.marker(ll,{icon:L.divIcon({className:'me'}),zIndexOffset:1000,interactive:false}).addTo(nMap);
+             accC=L.circle(ll,{radius:me.acc,color:'#1e88e5',weight:1,fillOpacity:.08,interactive:false}).addTo(nMap); }
+  else { meMk.setLatLng(ll); accC.setLatLng(ll).setRadius(me.acc); }
+  if(follow) nMap.panTo(ll,{animate:true,duration:.5});
+  updatePanel();
+}
+function toggleFollow(){ follow=!follow; $('#followBtn').style.background=follow?'#cfe3ff':'#fff'; if(follow&&me) nMap.setView([me.lat,me.lon],Math.max(nMap.getZoom(),17)); }
+function curTarget(){ if(curIdx>=targets.length||curIdx<0) curIdx=targets.findIndex(t=>!t.done); return targets[curIdx]&&!targets[curIdx].done?targets[curIdx]:null; }
+function nextIdx(from){ for(let i=from;i<targets.length;i++) if(!targets[i].done) return i; for(let i=0;i<Math.min(from,targets.length);i++) if(!targets[i].done) return i; return -1; }
+function distM(a,b){ const [e1,n1]=ll2EN(a.lat,a.lon),[e2,n2]=ll2EN(b.lat,b.lon); return Math.hypot(e1-e2,n1-n2); }
+function bearing(a,b){ const [e1,n1]=ll2EN(a.lat,a.lon),[e2,n2]=ll2EN(b.lat,b.lon); return (Math.atan2(e2-e1,n2-n1)*180/Math.PI+360)%360; }
+const DIR=['北','北東','東','南東','南','南西','西','北西'];
+function updatePanel(){
+  curIdx = curTarget()? curIdx : nextIdx(0);
+  const t = curIdx>=0 ? targets[curIdx] : null;
+  const left=targets.filter(t=>!t.done).length;
+  if(!t){ $('#navTarget').textContent = targets.length?'本日の配達すべて完了':'配達先がありません'; $('#navDist').textContent=''; $('#navInfo').textContent=targets.length?'':'地図を長押しで追加できます'; if(lineToT){lineToT.remove();lineToT=null;} drawTargets(); return; }
+  $('#navTarget').textContent = t.name;
+  const hit=llToImage(t.lat,t.lon);
+  let info = `残り${left}件` + (hit?` ／ ${pageLabel(hit.key)}`:'');
+  if(me){
+    const d=distM(me,t); $('#navDist').textContent = d<1000? Math.round(d)+' m' : (d/1000).toFixed(2)+' km';
+    info += ` ／ ${DIR[Math.round(bearing(me,t)/45)%8]}の方向 ／ GPS精度 ±${Math.round(me.acc)}m`;
+    const ll=[[me.lat,me.lon],[t.lat,t.lon]];
+    if(!lineToT) lineToT=L.polyline(ll,{color:'#e53935',weight:4,dashArray:'8 8',interactive:false}).addTo(nMap); else lineToT.setLatLngs(ll);
+    const slow = me.spd==null || me.spd*3.6<=5;
+    if(d<=ARRIVE_M && slow && lastArrivedId!==t.id){ lastArrivedId=t.id; banner(t.name+' に到着しました'); }
+  } else { $('#navDist').textContent='GPS待ち…'; }
+  $('#navInfo').textContent=info;
+  drawTargets();
+}
+function banner(txt){ const b=$('#arrive'); b.textContent=txt; b.style.display='block'; clearTimeout(arriveTimer); arriveTimer=setTimeout(()=>b.style.display='none',13000); }
+let lastDrawSig='';
+function drawTargets(){
+  if(!tgLayer) return;
+  // GPSが動くたびに全部描き直すと重いので、配達先の中身が変わったときだけ描き直す
+  const sig=curIdx+'|'+targets.length+'|'+targets.map(t=>(t.done?1:0)+t.id+t.lat+t.lon+t.name).join(',');
+  if(sig===lastDrawSig && tgLayer.getLayers().length) return; lastDrawSig=sig;
+  tgLayer.clearLayers();
+  const ni = curIdx>=0? nextIdx(curIdx+1):-1;
+  targets.forEach((t,i)=>{
+    const cls = t.done?'done': i===curIdx?'cur': i===ni?'next':'todo';
+    const m=L.marker([t.lat,t.lon],{icon:L.divIcon({className:'tg '+cls}),zIndexOffset:i===curIdx?900:0}).addTo(tgLayer);
+    if(i===curIdx||i===ni) m.bindTooltip(t.name,{permanent:true,direction:'right',offset:[14,0],className:'tgLbl'});
+    m.on('click',()=>{ if(confirm(`「${t.name}」を次の配達先にしますか？`)){ curIdx=i; t.done=false; saveTargets(); updatePanel(); } });
+  });
+}
+function completeCur(){ const t=curIdx>=0?targets[curIdx]:null; if(!t) return; t.done=true; t.doneAt=Date.now(); lastArrivedId=null;
+  curIdx=nextIdx(curIdx+1); saveTargets(); banner(t.name+' 配達完了'); clearTimeout(arriveTimer); arriveTimer=setTimeout(()=>$('#arrive').style.display='none',3500); updatePanel(); }
+function undoCur(){ let best=-1,bt=0; targets.forEach((t,i)=>{ if(t.done&&(t.doneAt||0)>=bt){bt=t.doneAt||0;best=i;} });
+  if(best<0) return; targets[best].done=false; curIdx=best; saveTargets(); updatePanel(); }
+function addTarget(lat,lon){
+  const name=prompt('配達先の名前（例：12 山田様）', (targets.length+1)+' '); if(name===null||!name.trim()) return;
+  targets.push({id:Date.now()+''+Math.random().toString(36).slice(2,6), name:name.trim(), lat:+lat.toFixed(7), lon:+lon.toFixed(7), done:false});
+  if(curIdx<0) curIdx=targets.length-1; saveTargets(); updatePanel();
+}
+function addHere(){ if(!me) return alert('まだ現在地が取れていません。'); addTarget(me.lat,me.lon); }
+
+/* ------------------------------------------------------------
+   一覧・CSV（未配達防止プロの「地点をCSVで書き出す」も読めます）
+------------------------------------------------------------ */
+let listFrom='sHome';
+function openList(){ listFrom=document.querySelector('.screen.on').id; show('sList'); renderList(); }
+function backFromList(){ if(listFrom==='sNav') openNav(); else goHome(); }
+function renderList(){
+  $('#listBody').innerHTML = targets.length ? targets.map((t,i)=>{
+    const hit=llToImage(t.lat,t.lon);
+    return `<div class="pt"><b>${i+1}</b><div class="n">${esc(t.name)}${t.done?' <span style="color:#1e63c6">✔完了</span>':''}<br><small style="color:#777">${hit?pageLabel(hit.key):'ゼンリン地図の範囲外'}</small></div>
+      <button class="s" onclick="mvT(${i},-1)">▲</button><button class="s" onclick="mvT(${i},1)">▼</button>
+      <button class="s" onclick="renT(${i})">名前</button><button class="s red" onclick="delT(${i})">消す</button></div>`; }).join('')
+    : '<div class="card">配達先はまだありません。配達画面で地図を長押しするか、CSVを取り込んでください。</div>';
+}
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function mvT(i,d){ const j=i+d; if(j<0||j>=targets.length) return; [targets[i],targets[j]]=[targets[j],targets[i]]; saveTargets(); renderList(); }
+function renT(i){ const n=prompt('名前',targets[i].name); if(n&&n.trim()){ targets[i].name=n.trim(); saveTargets(); renderList(); } }
+function delT(i){ if(confirm(`「${targets[i].name}」を消しますか？`)){ targets.splice(i,1); curIdx=nextIdx(0); saveTargets(); renderList(); } }
+function resetDone(){ if(confirm('完了をすべて未完了に戻しますか？')){ targets.forEach(t=>t.done=false); curIdx=nextIdx(0); saveTargets(); renderList(); } }
+function clearTargets(){ if(confirm('配達先をすべて消しますか？（元に戻せません）')){ targets=[]; curIdx=0; saveTargets(); renderList(); } }
+function parseCsv(text){
+  const rows=[]; let row=[], f='', q=false;
+  for(let i=0;i<text.length;i++){ const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){f+='"';i++;} else q=false; } else f+=c; }
+    else if(c==='"') q=true; else if(c===','){row.push(f);f='';} else if(c==='\n'){row.push(f);rows.push(row);row=[];f='';} else if(c!=='\r') f+=c; }
+  if(f||row.length){row.push(f);rows.push(row);} return rows;
+}
+$('#fCsv').onchange = async e => {
+  const f=e.target.files[0]; e.target.value=''; if(!f) return;
+  let buf=await f.arrayBuffer(), text=new TextDecoder('utf-8').decode(buf);
+  if(text.includes('�')) text=new TextDecoder('shift_jis').decode(buf);
+  const rows=parseCsv(text.replace(/^﻿/,'')).filter(r=>r.some(c=>c.trim()));
+  if(rows.length<2) return alert('データがありません。');
+  const h=rows[0].map(s=>s.trim()); const ci=n=>h.findIndex(x=>x===n);
+  const iName=ci('名前'), iLat=ci('緯度'), iLon=ci('経度'), iNo=ci('番号'), iHide=ci('非表示'), iLm=ci('目印');
+  if(iLat<0||iLon<0) return alert('「緯度」「経度」の列が見つかりません。');
+  let n=0; const add=[];
+  for(const r of rows.slice(1)){ const lat=parseFloat(r[iLat]), lon=parseFloat(r[iLon]); if(!isFinite(lat)||!isFinite(lon)) continue;
+    const yes=v=>/^(1|true|TRUE|○|はい|yes)$/.test((v||'').trim()); if(iHide>=0&&yes(r[iHide])) continue; if(iLm>=0&&yes(r[iLm])) continue;
+    const name=[iNo>=0?r[iNo]:'', iName>=0?r[iName]:''].filter(s=>s&&s.trim()).join(' ')||('地点'+(targets.length+add.length+1));
+    add.push({id:Date.now()+'_'+n, name, lat, lon, done:false}); n++; }
+  if(!n) return alert('取り込める行がありませんでした。');
+  const replace = targets.length && confirm(`${n}件あります。\nOK＝今の一覧と入れ替え／キャンセル＝後ろに追加`);
+  targets = replace? add : targets.concat(add); curIdx=nextIdx(0); saveTargets(); renderList(); alert(n+'件を取り込みました。');
+};
+function exportCsv(){ const lines=['番号,名前,緯度,経度,完了'].concat(targets.map((t,i)=>[i+1,'"'+t.name.replace(/"/g,'""')+'"',t.lat,t.lon,t.done?1:0].join(',')));
+  download(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'}),'ゼンリン配達先_'+today()+'.csv'); }
+
+/* ------------------------------------------------------------
+   住所で追加：グーグルで検索 → 座標を貼り付け → ゼンリン地図で確かめて登録
+------------------------------------------------------------ */
+let adLL=null, cfMk=null, addrOpen=false;
+function openAddr(){ adLL=null; $('#adName').value=(targets.length+1)+' '; $('#adAddr').value=''; $('#adCoord').value='';
+  $('#adMsg').textContent=''; $('#adNext').disabled=true; $('#addrDlg').style.display='flex'; addrOpen=true; setTimeout(()=>$('#adAddr').focus(),50); }
+function closeAddr(){ $('#addrDlg').style.display='none'; addrOpen=false; }
+function googleSearch(){
+  let a=$('#adAddr').value.trim(); if(!a) return alert('住所を入れてください。');
+  if(!/島根県/.test(a)) a = (/出雲市/.test(a)?'島根県':'島根県出雲市') + a;
+  window.open('https://www.google.com/maps/search/'+encodeURIComponent(a),'_blank');
+}
+function coordsFromText(t){
+  t=decodeURIComponent((t||'').replace(/\+/g,' '));
+  let m=/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(t);          // ピンの位置（いちばん正確）
+  if(!m) m=/[?&](?:q|query|ll)=(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/.exec(t);
+  if(!m) m=/@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(t);          // 画面の中心（目安）
+  if(!m) m=/(-?\d{2}\.\d{3,})\s*[,、，\s]\s*(-?\d{3}\.\d{3,})/.exec(t);
+  if(!m) return null;
+  const lat=+m[1], lon=+m[2]; if(lat<20||lat>46||lon<122||lon>154) return null;
+  return {lat,lon,center:/@/.test(m[0])};
+}
+function parseCoordBox(){
+  const c=coordsFromText($('#adCoord').value);
+  if(!c){ adLL=null; $('#adNext').disabled=true; $('#adMsg').innerHTML=$('#adCoord').value?'<span style="color:#c00">座標が見つかりません</span>':''; return; }
+  adLL=c; $('#adNext').disabled=false;
+  const hit=llToImage(c.lat,c.lon);
+  $('#adMsg').innerHTML=`<span style="color:#18803a">座標OK：${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}</span>`
+    +(c.center?'<br><span class="warn">※地図の中心の座標です。ピンの場所を選んでからコピーするとより正確です。</span>':'')
+    +(hit?`<br>${pageLabel(hit.key)}`:'<br><span class="warn">取り込んだゼンリン地図の範囲外です</span>');
+}
+async function pasteCoord(silent){
+  try{ const t=await navigator.clipboard.readText(); if(coordsFromText(t)){ $('#adCoord').value=t; parseCoordBox(); return true; }
+    if(!silent) alert('コピーした中に座標が見つかりませんでした。'); }
+  catch(e){ if(!silent) alert('自動で貼り付けできませんでした。入力欄を長押し（Ctrl+V）で貼り付けてください。'); }
+  return false;
+}
+window.addEventListener('focus',()=>{ if(addrOpen && !adLL) pasteCoord(true); });
+function addrNext(){
+  if(!adLL) return; const name=$('#adName').value.trim()||('地点'+(targets.length+1));
+  closeAddr(); openNav(); follow=false; $('#followBtn').style.background='#fff';
+  if(cfMk) cfMk.remove();
+  cfMk=L.marker([adLL.lat,adLL.lon],{draggable:true,autoPan:true,zIndexOffset:2000,
+    icon:L.divIcon({className:'tg',html:'',iconSize:[30,30]})}).addTo(nMap);
+  cfMk.getElement().style.background='#ffb300';
+  cfMk.bindTooltip(name,{permanent:true,direction:'right',offset:[16,0],className:'tgLbl'});
+  cfMk._zgName=name; cfMk._zgG={lat:adLL.lat,lon:adLL.lon};
+  nMap.setView([adLL.lat,adLL.lon],18);
+  $('#cfTitle').textContent='「'+name+'」の位置を確かめてください'; $('#confirmBar').style.display='block';
+}
+function cancelConfirm(){ if(cfMk){cfMk.remove();cfMk=null;} $('#confirmBar').style.display='none'; }
+function saveConfirm(){
+  if(!cfMk) return; const ll=cfMk.getLatLng(), g=cfMk._zgG;
+  targets.push({id:Date.now()+''+Math.random().toString(36).slice(2,6), name:cfMk._zgName, lat:+ll.lat.toFixed(7), lon:+ll.lng.toFixed(7),
+    addr:$('#adAddr').value.trim(), gLat:g.lat, gLon:g.lon, done:false});   // グーグルの座標も控えておく（後でずれの傾向を調べるため）
+  if(curIdx<0) curIdx=targets.length-1;
+  saveTargets(); cancelConfirm(); updatePanel();
+}
+
+/* ------------------------------------------------------------ */
+(async()=>{
+  try{ await openDB(); await loadImagesFromDB(); }catch(e){ $('#status').textContent='保存領域が使えません：'+e.message; }
+  refreshHome();
+})();
+</script>
+</body>
+</html>
